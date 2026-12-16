@@ -57,6 +57,11 @@ public class CamundaFeignConfiguration {
         return new ObjectToStringConverter();
     }
 
+    /**
+     * Error decoder of Camunda clients. It stays {@link Primary} so the Spring-managed Camunda Feign clients keep
+     * using it. Clients of other engines are built with {@link FeignClientProvider#createClient} and their own decoder,
+     * so this bean is not applied to them.
+     */
     @Bean("control_CamundaFeignErrorDecoder")
     @Primary
     public ErrorDecoder errorDecoder(CamundaRestClientProperties restClientProperties) {

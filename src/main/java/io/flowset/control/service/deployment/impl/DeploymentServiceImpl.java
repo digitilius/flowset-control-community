@@ -11,8 +11,8 @@ import io.flowset.control.entity.filter.DeploymentFilter;
 import io.flowset.control.service.deployment.DeploymentContext;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
 import io.flowset.control.service.deployment.DeploymentService;
+import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.engine.EngineOperationServiceProvider;
-import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.Resource;
@@ -34,7 +34,7 @@ public class DeploymentServiceImpl implements DeploymentService {
     }
 
     @Override
-    public DeploymentWithDefinitions createDeployment(DeploymentContext context) {
+    public CreatedDeployment createDeployment(DeploymentContext context) {
         return engineOperationServiceProvider.getDeploymentService().createDeployment(context);
     }
 

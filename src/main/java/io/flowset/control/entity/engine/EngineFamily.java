@@ -18,7 +18,12 @@ public enum EngineFamily implements EnumClass<String> {
     /**
      * Camunda 7 and its forks: Operaton, Fluxnova, CIB seven.
      */
-    CAMUNDA_7("CAMUNDA_7");
+    CAMUNDA_7("CAMUNDA_7"),
+
+    /**
+     * Flowable BPMN Process API. Not compatible with the Camunda 7 REST API.
+     */
+    FLOWABLE("FLOWABLE");
 
     private final String id;
 

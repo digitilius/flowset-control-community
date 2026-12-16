@@ -12,7 +12,6 @@ import io.flowset.control.security.SecuredEntityLoad;
 import io.flowset.control.security.SecuredEntityOperation;
 import io.flowset.control.security.SpecificPermissions;
 import io.jmix.core.security.EntityOp;
-import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
 import org.springframework.core.io.Resource;
 import org.jspecify.annotations.Nullable;
 
@@ -30,7 +29,7 @@ public interface DeploymentService {
      * @return deployment result including information about deployed processes
      */
     @SecuredEntityOperation(specificPermission = SpecificPermissions.DEPLOYMENT_CREATE)
-    DeploymentWithDefinitions createDeployment(DeploymentContext context);
+    CreatedDeployment createDeployment(DeploymentContext context);
 
     /**
      * Loads from the engine a process deployment data using the specified identifier.

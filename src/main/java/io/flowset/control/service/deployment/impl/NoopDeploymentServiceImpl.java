@@ -11,9 +11,9 @@ import io.flowset.control.entity.filter.DeploymentFilter;
 import io.flowset.control.exception.EngineNotSelectedException;
 import io.flowset.control.service.deployment.DeploymentContext;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
+import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.engine.EngineServiceDelegate;
-import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
@@ -29,7 +29,7 @@ import java.util.List;
 public class NoopDeploymentServiceImpl implements DeploymentService {
 
     @Override
-    public DeploymentWithDefinitions createDeployment(DeploymentContext context) {
+    public CreatedDeployment createDeployment(DeploymentContext context) {
         throw new EngineNotSelectedException("BPM engine not selected");
     }
 

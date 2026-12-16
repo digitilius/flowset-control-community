@@ -26,9 +26,11 @@ import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.deployment.impl.Camunda7DeploymentServiceImpl;
 import io.flowset.control.service.deployment.impl.NoopDeploymentServiceImpl;
 import io.flowset.control.service.engine.impl.Camunda7EngineConnectionProvider;
+import io.flowset.control.service.engine.impl.FlowableEngineConnectionProvider;
 import io.flowset.control.service.engine.impl.NoopEngineConnectionProvider;
 import io.flowset.control.service.externaltask.ExternalTaskService;
 import io.flowset.control.service.externaltask.impl.Camunda7ExternalTaskServiceImpl;
+import io.flowset.control.service.externaltask.impl.NoopExternalTaskServiceImpl;
 import io.flowset.control.service.incident.IncidentService;
 import io.flowset.control.service.incident.impl.Camunda7IncidentServiceImpl;
 import io.flowset.control.service.incident.impl.NoopIncidentServiceImpl;
@@ -93,6 +95,7 @@ public class EngineOperationServiceProvider {
     @PostConstruct
     protected void init() {
         initCamunda7Services();
+        initFlowableServices();
     }
 
     public EngineConnectionProvider getConnectionProvider(@Nullable EngineType engineType) {
@@ -185,6 +188,31 @@ public class EngineOperationServiceProvider {
         processInstanceServiceMap.put(key, applicationContext.getBean(Camunda7ProcessInstanceServiceImpl.class));
         userTaskServiceMap.put(key, applicationContext.getBean(Camunda7UserTaskServiceImpl.class));
         variableServiceMap.put(key, applicationContext.getBean(Camunda7VariableServiceImpl.class));
+    }
+
+    /**
+     * Registers Flowable. Only the connection provider talks to the engine so far. Every other service is the
+     * {@code Noop} implementation, so a screen that reaches it gets an empty result instead of
+     * {@link IllegalStateException}. Camunda-only actions and tabs stay hidden because Flowable is not
+     * Camunda 7-compatible.
+     */
+    protected void initFlowableServices() {
+        EngineType key = EngineType.FLOWABLE;
+        connectionProviderMap.put(key, applicationContext.getBean(FlowableEngineConnectionProvider.class));
+        activityServiceMap.put(key, applicationContext.getBean(NoopActivityServiceImpl.class));
+        batchServiceMap.put(key, applicationContext.getBean(NoopBatchServiceImpl.class));
+        dashboardServiceMap.put(key, applicationContext.getBean(NoopDashboardServiceImpl.class));
+        decisionDefinitionServiceMap.put(key, applicationContext.getBean(NoopDecisionDefinitionServiceImpl.class));
+        decisionInstanceServiceMap.put(key, applicationContext.getBean(NoopDecisionInstanceServiceImpl.class));
+        deploymentServiceMap.put(key, applicationContext.getBean(NoopDeploymentServiceImpl.class));
+        externalTaskServiceMap.put(key, applicationContext.getBean(NoopExternalTaskServiceImpl.class));
+        incidentServiceMap.put(key, applicationContext.getBean(NoopIncidentServiceImpl.class));
+        jobServiceMap.put(key, applicationContext.getBean(NoopJobServiceImpl.class));
+        migrationServiceMap.put(key, applicationContext.getBean(NoopMigrationServiceImpl.class));
+        processDefinitionServiceMap.put(key, applicationContext.getBean(NoopProcessDefinitionServiceImpl.class));
+        processInstanceServiceMap.put(key, applicationContext.getBean(NoopProcessInstanceServiceImpl.class));
+        userTaskServiceMap.put(key, applicationContext.getBean(NoopUserTaskServiceImpl.class));
+        variableServiceMap.put(key, applicationContext.getBean(NoopVariableServiceImpl.class));
     }
 
     /**

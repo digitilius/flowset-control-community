@@ -27,6 +27,7 @@
 
 > [!NOTE]
 > Currently, Camunda 7, Operaton, and other BPM engines compatible with the Camunda Rest API are supported.
+> Flowable (BPMN Process API) can be added as a connection. Process administration for Flowable is not available yet.
 
 Flowset Control Community is built using the open-source [Jmix](https://www.jmix.io) framework.
 
@@ -118,6 +119,13 @@ To add a connection to a running BPM engine, follow these steps:
 4. If the target BPM engine requires authenticated access, set the **Enabled** checkbox in the Authentication group to true.
    You can then configure the credentials needed for this connection.
 5. Click the **OK** button to save the connection.
+
+   For Flowable, choose the engine type **Flowable** and set the base URL to the Process API root. For
+   [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) that is `http://localhost:8080/process-api`
+   when the service is started with `./gradlew bootRun`, or `http://127.0.0.1:8085/process-api` when it is started
+   with Docker Compose. Enable HTTP Basic and use the administrator account (`ENGINE_ADMIN_USER` /
+   `ENGINE_ADMIN_PASSWORD`): the version check calls `GET /management/engine`, which that service allows only for the
+   administrator. The application account can call the rest of `/process-api` but receives 403 on `/management/**`.
 
 ![engine-list-view.png](img/engine-list-view.png)
 

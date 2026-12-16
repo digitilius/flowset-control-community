@@ -17,7 +17,6 @@ import io.flowset.control.test_support.security.role.deployment.TestDeploymentCr
 import io.flowset.control.test_support.security.role.deployment.TestDeploymentDeletePermissionRole;
 import io.jmix.core.Resources;
 import io.jmix.core.security.AccessDeniedException;
-import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,7 +53,7 @@ public class Camunda7DeploymentServiceSecurityTest extends AbstractCamunda7Integ
         DeploymentContext context = createSupportRequestContext();
 
         //when
-        DeploymentWithDefinitions deployment = deploymentService.createDeployment(context);
+        CreatedDeployment deployment = deploymentService.createDeployment(context);
 
         //then
         assertThat(camundaRestTestHelper.findDeployment(camunda7, deployment.getId())).isNotNull();
