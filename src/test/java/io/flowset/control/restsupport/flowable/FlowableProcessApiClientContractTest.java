@@ -23,6 +23,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -349,6 +350,101 @@ class FlowableProcessApiClientContractTest {
                 });
     }
 
+    @Test
+    @DisplayName("Runtime process instance query sends filters in the JSON body and paging/sort in query params")
+    void givenRuntimeQueryRequest_whenQueryProcessInstances_thenPostBodyQueryParamsAndResponseMapped()
+            throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if ("POST".equals(exchange.getRequestMethod()) && "/query/process-instances".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"pi-1","url":"http://localhost/process-api/runtime/process-instances/pi-1","businessKey":"BK-1","processDefinitionId":"invoice:3:abc","suspended":true,"tenantId":"tenant-a"}],"total":1,"start":2,"size":25}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableProcessInstanceQueryRequest request = new FlowableProcessInstanceQueryRequest();
+        request.setProcessInstanceId("pi-1");
+        request.setProcessInstanceIds(new LinkedHashSet<>(List.of("pi-a", "pi-b")));
+        request.setProcessDefinitionId("invoice:1:abc");
+        request.setProcessDefinitionKey("invoice");
+        request.setProcessBusinessKeyLike("%Approval%");
+        request.setSuspended(true);
+        request.setActiveActivityIds(new LinkedHashSet<>(List.of("task-a")));
+        request.setTenantId("tenant-a");
+        request.setDeploymentId("dep-1");
+
+        FlowableDataResponse<FlowableProcessInstance> page = client().queryProcessInstances(
+                request, 2, 25, "startTime", "desc").getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/process-instances");
+        assertThat(query.get()).contains("start=2", "size=25", "sort=startTime", "order=desc");
+        assertThat(contentType.get()).contains("application/json");
+        assertThat(body.get()).contains("\"processInstanceId\":\"pi-1\"",
+                "\"processInstanceIds\":[\"pi-a\",\"pi-b\"]",
+                "\"processDefinitionId\":\"invoice:1:abc\"",
+                "\"processDefinitionKey\":\"invoice\"",
+                "\"processBusinessKeyLike\":\"%Approval%\"",
+                "\"suspended\":true",
+                "\"activeActivityIds\":[\"task-a\"]",
+                "\"tenantId\":\"tenant-a\"",
+                "\"deploymentId\":\"dep-1\"")
+                .doesNotContain("unfinished");
+        assertThat(page).isNotNull();
+        assertThat(page.getTotal()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
+        FlowableProcessInstance instance = page.getData().getFirst();
+        assertThat(instance.getId()).isEqualTo("pi-1");
+        assertThat(instance.getBusinessKey()).isEqualTo("BK-1");
+        assertThat(instance.getProcessDefinitionId()).isEqualTo("invoice:3:abc");
+        assertThat(instance.getSuspended()).isTrue();
+        assertThat(instance.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Null runtime paging and sort parameters are omitted while the body is still sent")
+    void givenRuntimeQueryRequestWithoutPaging_whenQueryProcessInstances_thenOptionalQueryParamsOmitted()
+            throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            write(exchange, 200, "{\"data\":[],\"total\":0,\"start\":0,\"size\":0}");
+        });
+
+        FlowableProcessInstanceQueryRequest request = new FlowableProcessInstanceQueryRequest();
+        request.setProcessInstanceId("pi-1");
+
+        FlowableDataResponse<FlowableProcessInstance> page = client().queryProcessInstances(
+                request, null, null, null, null).getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/process-instances");
+        assertThat(query.get() == null ? "" : query.get())
+                .doesNotContain("start=", "size=", "sort=", "order=");
+        assertThat(body.get()).contains("\"processInstanceId\":\"pi-1\"")
+                .doesNotContain("tenantId", "unfinished");
+        assertThat(page).isNotNull();
+        assertThat(page.getData()).isEmpty();
+    }
+
     private FlowableProcessApiClient client() {
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         RequestInterceptor basic = template -> template.header("Authorization", "Basic " + Base64.getEncoder()
@@ -356,6 +452,11 @@ class FlowableProcessApiClientContractTest {
         return Feign.builder()
                 .contract(new SpringMvcContract())
                 .encoder((object, bodyType, template) -> {
+                    if (object == null) {
+                        return;
+                    }
+                    template.body(jsonMapper.writeValueAsBytes(object), StandardCharsets.UTF_8);
+                    template.header("Content-Type", "application/json");
                 })
                 .decoder(new ResponseEntityDecoder((response, type) -> {
                     if (type == String.class) {

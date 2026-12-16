@@ -8,6 +8,8 @@ package io.flowset.control.restsupport.flowable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 
 import java.net.URI;
@@ -82,4 +84,16 @@ public interface FlowableProcessApiClient {
     @GetMapping("/repository/process-definitions/{processDefinitionId}/resourcedata")
     ResponseEntity<String> getProcessDefinitionResourceData(
             @PathVariable("processDefinitionId") String processDefinitionId);
+
+    /**
+     * One page of runtime process instances. This is the query endpoint, not {@code /runtime/process-instances}, which
+     * starts a process. {@code size} must be set because Flowable defaults to ten rows.
+     */
+    @PostMapping(value = "/query/process-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableProcessInstance>> queryProcessInstances(
+            @RequestBody FlowableProcessInstanceQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
 }
