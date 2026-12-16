@@ -39,6 +39,7 @@ import io.flowset.control.service.job.impl.Camunda7JobServiceImpl;
 import io.flowset.control.service.job.impl.NoopJobServiceImpl;
 import io.flowset.control.service.processdefinition.ProcessDefinitionService;
 import io.flowset.control.service.processdefinition.impl.Camunda7ProcessDefinitionServiceImpl;
+import io.flowset.control.service.processdefinition.impl.FlowableProcessDefinitionServiceImpl;
 import io.flowset.control.service.processdefinition.impl.NoopProcessDefinitionServiceImpl;
 import io.flowset.control.service.processinstance.MigrationService;
 import io.flowset.control.service.processinstance.ProcessInstanceService;
@@ -191,9 +192,9 @@ public class EngineOperationServiceProvider {
     }
 
     /**
-     * Registers Flowable. Only the connection provider talks to the engine so far. Every other service is the
-     * {@code Noop} implementation, so a screen that reaches it gets an empty result instead of
-     * {@link IllegalStateException}. Camunda-only actions and tabs stay hidden because Flowable is not
+     * Registers Flowable. The connection provider and read-only process-definition service talk to the engine.
+     * Every other service is the {@code Noop} implementation, so a screen that reaches it gets an empty result
+     * instead of {@link IllegalStateException}. Camunda-only actions and tabs stay hidden because Flowable is not
      * Camunda 7-compatible.
      */
     protected void initFlowableServices() {
@@ -209,7 +210,7 @@ public class EngineOperationServiceProvider {
         incidentServiceMap.put(key, applicationContext.getBean(NoopIncidentServiceImpl.class));
         jobServiceMap.put(key, applicationContext.getBean(NoopJobServiceImpl.class));
         migrationServiceMap.put(key, applicationContext.getBean(NoopMigrationServiceImpl.class));
-        processDefinitionServiceMap.put(key, applicationContext.getBean(NoopProcessDefinitionServiceImpl.class));
+        processDefinitionServiceMap.put(key, applicationContext.getBean(FlowableProcessDefinitionServiceImpl.class));
         processInstanceServiceMap.put(key, applicationContext.getBean(NoopProcessInstanceServiceImpl.class));
         userTaskServiceMap.put(key, applicationContext.getBean(NoopUserTaskServiceImpl.class));
         variableServiceMap.put(key, applicationContext.getBean(NoopVariableServiceImpl.class));
