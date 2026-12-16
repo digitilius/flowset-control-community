@@ -18,6 +18,8 @@ import io.flowset.control.mapper.FlowableVariableMapper;
 import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
+import io.flowset.control.restsupport.flowable.FlowableExecution;
+import io.flowset.control.restsupport.flowable.FlowableExecutionQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
@@ -47,6 +49,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -75,6 +78,8 @@ public class FlowableVariableServiceImpl implements VariableService {
     protected static final Map<String, String> SORT_PROPERTIES = Map.of(
             "name", "variableName",
             "processInstanceId", "processInstanceId");
+    protected static final Set<String> SCOPE_ACTIVITY_TYPES = Set.of(
+            "subProcess", "eventSubProcess", "transaction", "adhocSubProcess");
 
     protected final EngineService engineService;
     protected final FeignClientProvider feignClientProvider;
@@ -114,9 +119,25 @@ public class FlowableVariableServiceImpl implements VariableService {
                 return List.of();
             }
 
-            FlowableVariableQueryRequest request = buildQueryRequest(filter, client);
-            if (request == null) {
+            ScopedVariableQuery scopedQuery = resolveScopedVariableQuery(filter, client);
+            if (scopedQuery == null) {
                 return List.of();
+            }
+            FlowableVariableQueryRequest request = scopedQuery.request();
+
+            if (scopedQuery.scope()) {
+                List<FlowableVariableInstanceResponse> rows =
+                        loadRuntimeVariablesForExecutions(client, request, scopedQuery.executionIds());
+                if (rows == null) {
+                    return List.of();
+                }
+                rows = deduplicateVariables(rows);
+                if (tenantId != null && request.getProcessInstanceId() == null) {
+                    rows = filterByProcessInstanceTenant(client, rows, tenantId);
+                }
+                rows = applyClientSorting(rows, sort);
+                rows = applyClientPaging(rows, firstResult, maxResults);
+                return mapRuntimeVariables(rows);
             }
 
             List<FlowableVariableInstanceResponse> rows;
@@ -174,9 +195,23 @@ public class FlowableVariableServiceImpl implements VariableService {
                 return 0;
             }
 
-            FlowableVariableQueryRequest request = buildQueryRequest(filter, client);
-            if (request == null) {
+            ScopedVariableQuery scopedQuery = resolveScopedVariableQuery(filter, client);
+            if (scopedQuery == null) {
                 return 0;
+            }
+            FlowableVariableQueryRequest request = scopedQuery.request();
+
+            if (scopedQuery.scope()) {
+                List<FlowableVariableInstanceResponse> rows =
+                        loadRuntimeVariablesForExecutions(client, request, scopedQuery.executionIds());
+                if (rows == null) {
+                    return 0;
+                }
+                rows = deduplicateVariables(rows);
+                if (tenantId != null && request.getProcessInstanceId() == null) {
+                    rows = filterByProcessInstanceTenant(client, rows, tenantId);
+                }
+                return rows.size();
             }
 
             if (tenantId != null && request.getProcessInstanceId() == null) {
@@ -319,9 +354,25 @@ public class FlowableVariableServiceImpl implements VariableService {
                 return List.of();
             }
 
-            FlowableVariableQueryRequest request = buildQueryRequest(filter, client);
-            if (request == null) {
+            ScopedVariableQuery scopedQuery = resolveScopedVariableQuery(filter, client);
+            if (scopedQuery == null) {
                 return List.of();
+            }
+            FlowableVariableQueryRequest request = scopedQuery.request();
+
+            if (scopedQuery.scope()) {
+                List<FlowableVariableInstanceResponse> rows =
+                        loadHistoricVariablesForExecutions(client, request, scopedQuery.executionIds());
+                if (rows == null) {
+                    return List.of();
+                }
+                rows = deduplicateVariables(rows);
+                if (tenantId != null && request.getProcessInstanceId() == null) {
+                    rows = filterByProcessInstanceTenant(client, rows, tenantId);
+                }
+                rows = applyClientSorting(rows, sort);
+                rows = applyClientPaging(rows, firstResult, maxResults);
+                return mapHistoricVariables(rows);
             }
 
             List<FlowableVariableInstanceResponse> rows;
@@ -380,9 +431,23 @@ public class FlowableVariableServiceImpl implements VariableService {
                 return 0;
             }
 
-            FlowableVariableQueryRequest request = buildQueryRequest(filter, client);
-            if (request == null) {
+            ScopedVariableQuery scopedQuery = resolveScopedVariableQuery(filter, client);
+            if (scopedQuery == null) {
                 return 0;
+            }
+            FlowableVariableQueryRequest request = scopedQuery.request();
+
+            if (scopedQuery.scope()) {
+                List<FlowableVariableInstanceResponse> rows =
+                        loadHistoricVariablesForExecutions(client, request, scopedQuery.executionIds());
+                if (rows == null) {
+                    return 0;
+                }
+                rows = deduplicateVariables(rows);
+                if (tenantId != null && request.getProcessInstanceId() == null) {
+                    rows = filterByProcessInstanceTenant(client, rows, tenantId);
+                }
+                return rows.size();
             }
 
             if (tenantId != null && request.getProcessInstanceId() == null) {
@@ -511,6 +576,168 @@ public class FlowableVariableServiceImpl implements VariableService {
     }
 
     @Nullable
+    protected ScopedVariableQuery resolveScopedVariableQuery(@Nullable VariableFilter filter,
+                                                             FlowableProcessApiClient client) {
+        FlowableVariableQueryRequest request = new FlowableVariableQueryRequest();
+        if (filter == null) {
+            return new ScopedVariableQuery(request, false, List.of());
+        }
+        request.setProcessInstanceId(textFilter(filter.getProcessInstanceId()));
+        request.setVariableName(textFilter(filter.getVariableName()));
+
+        String executionId = textFilter(filter.getVariableScopeId());
+        if (executionId == null) {
+            executionId = textFilter(filter.getExecutionId());
+        }
+        if (executionId == null) {
+            String activityInstanceId = textFilter(filter.getActivityInstanceId());
+            if (activityInstanceId != null) {
+                ActivityExecutionScope scope = resolveActivityExecutionScope(
+                        client, activityInstanceId, request.getProcessInstanceId());
+                if (scope.isNotFound()) {
+                    return null;
+                }
+                if (scope.scope()) {
+                    return new ScopedVariableQuery(request, true, scope.executionIds());
+                }
+                request.setExecutionId(scope.executionIds().getFirst());
+                return new ScopedVariableQuery(request, false, List.of());
+            }
+        }
+        request.setExecutionId(executionId);
+        return new ScopedVariableQuery(request, false, List.of());
+    }
+
+    protected ActivityExecutionScope resolveActivityExecutionScope(FlowableProcessApiClient client,
+                                                                   String activityInstanceId,
+                                                                   @Nullable String processInstanceId) {
+        FlowableHistoricActivityInstance activity =
+                findActivityInstance(client, activityInstanceId, processInstanceId);
+        if (activity == null || StringUtils.isBlank(activity.getExecutionId())) {
+            return ActivityExecutionScope.none();
+        }
+        String executionId = activity.getExecutionId();
+        List<FlowableExecution> children = loadChildExecutions(client, executionId);
+        boolean scope = (activity.getActivityType() != null
+                && SCOPE_ACTIVITY_TYPES.contains(activity.getActivityType())) || !children.isEmpty();
+        if (!scope) {
+            return new ActivityExecutionScope(List.of(executionId), false);
+        }
+
+        LinkedHashSet<String> executionIds = new LinkedHashSet<>();
+        executionIds.add(executionId);
+        LinkedHashSet<String> childIds = new LinkedHashSet<>();
+        for (FlowableExecution child : children) {
+            if (child != null && StringUtils.isNotBlank(child.getId())) {
+                childIds.add(child.getId());
+            }
+        }
+        executionIds.addAll(childIds);
+        for (String childId : childIds) {
+            for (FlowableExecution descendant : loadChildExecutions(client, childId)) {
+                if (descendant != null && StringUtils.isNotBlank(descendant.getId())) {
+                    executionIds.add(descendant.getId());
+                }
+            }
+        }
+        return new ActivityExecutionScope(List.copyOf(executionIds), true);
+    }
+
+    protected List<FlowableExecution> loadChildExecutions(FlowableProcessApiClient client, String parentId) {
+        List<FlowableExecution> result = new ArrayList<>();
+        FlowableExecutionQueryRequest request = new FlowableExecutionQueryRequest();
+        request.setParentId(parentId);
+        try {
+            int start = 0;
+            while (true) {
+                FlowableQueries.FlowableListQuery page = FlowableQueries.list(start, UNPAGED_PAGE_SIZE);
+                ResponseEntity<FlowableDataResponse<FlowableExecution>> response =
+                        client.queryExecutions(request, page.start(), page.size(), page.sort(), page.order());
+                if (response == null || response.getStatusCode() == null
+                        || !response.getStatusCode().is2xxSuccessful()) {
+                    return result;
+                }
+                FlowableDataResponse<FlowableExecution> body = response.getBody();
+                if (body == null || body.getData() == null) {
+                    return result;
+                }
+                List<FlowableExecution> data = body.getData();
+                result.addAll(data);
+                if (data.isEmpty() || result.size() >= body.getTotal() || data.size() < UNPAGED_PAGE_SIZE) {
+                    return result;
+                }
+                start += data.size();
+            }
+        } catch (RuntimeException e) {
+            if (isNotFound(e)) {
+                return List.of();
+            }
+            throw e;
+        }
+    }
+
+    @Nullable
+    protected List<FlowableVariableInstanceResponse> loadRuntimeVariablesForExecutions(
+            FlowableProcessApiClient client,
+            FlowableVariableQueryRequest baseRequest,
+            List<String> executionIds) {
+        List<FlowableVariableInstanceResponse> result = new ArrayList<>();
+        for (String executionId : executionIds) {
+            FlowableVariableQueryRequest request = copyQueryRequest(baseRequest);
+            request.setExecutionId(executionId);
+            List<FlowableVariableInstanceResponse> rows = loadAllVariablePages(client, request, null);
+            if (rows == null) {
+                return null;
+            }
+            result.addAll(rows);
+        }
+        return result;
+    }
+
+    @Nullable
+    protected List<FlowableVariableInstanceResponse> loadHistoricVariablesForExecutions(
+            FlowableProcessApiClient client,
+            FlowableVariableQueryRequest baseRequest,
+            List<String> executionIds) {
+        List<FlowableVariableInstanceResponse> result = new ArrayList<>();
+        for (String executionId : executionIds) {
+            FlowableVariableQueryRequest request = copyQueryRequest(baseRequest);
+            request.setExecutionId(executionId);
+            List<FlowableVariableInstanceResponse> rows = loadAllHistoricVariablePages(client, request, null);
+            if (rows == null) {
+                return null;
+            }
+            result.addAll(rows);
+        }
+        return result;
+    }
+
+    protected FlowableVariableQueryRequest copyQueryRequest(FlowableVariableQueryRequest source) {
+        FlowableVariableQueryRequest copy = new FlowableVariableQueryRequest();
+        copy.setExcludeTaskVariables(source.getExcludeTaskVariables());
+        copy.setTaskId(source.getTaskId());
+        copy.setExecutionId(source.getExecutionId());
+        copy.setProcessInstanceId(source.getProcessInstanceId());
+        copy.setVariableName(source.getVariableName());
+        copy.setVariableNameLike(source.getVariableNameLike());
+        copy.setExcludeLocalVariables(source.getExcludeLocalVariables());
+        return copy;
+    }
+
+    protected List<FlowableVariableInstanceResponse> deduplicateVariables(
+            List<FlowableVariableInstanceResponse> rows) {
+        Map<Object, FlowableVariableInstanceResponse> uniqueRows = new LinkedHashMap<>();
+        for (FlowableVariableInstanceResponse row : rows) {
+            if (row == null) {
+                continue;
+            }
+            Object key = row.getId() != null ? row.getId() : row;
+            uniqueRows.putIfAbsent(key, row);
+        }
+        return new ArrayList<>(uniqueRows.values());
+    }
+
+    @Nullable
     protected FlowableVariableQueryRequest buildQueryRequest(@Nullable VariableFilter filter,
                                                              FlowableProcessApiClient client) {
         FlowableVariableQueryRequest request = new FlowableVariableQueryRequest();
@@ -539,9 +766,9 @@ public class FlowableVariableServiceImpl implements VariableService {
     }
 
     @Nullable
-    protected String findActivityInstanceExecutionId(FlowableProcessApiClient client,
-                                                     String activityInstanceId,
-                                                     @Nullable String processInstanceId) {
+    protected FlowableHistoricActivityInstance findActivityInstance(FlowableProcessApiClient client,
+                                                                    String activityInstanceId,
+                                                                    @Nullable String processInstanceId) {
         try {
             Map<String, String> body = new LinkedHashMap<>();
             body.put("activityInstanceId", activityInstanceId);
@@ -560,7 +787,7 @@ public class FlowableVariableServiceImpl implements VariableService {
             }
             for (FlowableHistoricActivityInstance instance : responseBody.getData()) {
                 if (instance != null && StringUtils.isNotBlank(instance.getExecutionId())) {
-                    return instance.getExecutionId();
+                    return instance;
                 }
             }
             return null;
@@ -570,6 +797,15 @@ public class FlowableVariableServiceImpl implements VariableService {
             }
             throw e;
         }
+    }
+
+    @Nullable
+    protected String findActivityInstanceExecutionId(FlowableProcessApiClient client,
+                                                     String activityInstanceId,
+                                                     @Nullable String processInstanceId) {
+        FlowableHistoricActivityInstance instance =
+                findActivityInstance(client, activityInstanceId, processInstanceId);
+        return instance != null ? instance.getExecutionId() : null;
     }
 
     protected FlowableVariableQueryRequest buildTargetedQueryRequest(
@@ -887,6 +1123,22 @@ public class FlowableVariableServiceImpl implements VariableService {
                 .map(variableMapper::toHistoricVariableInstanceData)
                 .filter(Objects::nonNull)
                 .toList();
+    }
+
+    protected record ScopedVariableQuery(FlowableVariableQueryRequest request,
+                                          boolean scope,
+                                          List<String> executionIds) {
+    }
+
+    protected record ActivityExecutionScope(List<String> executionIds, boolean scope) {
+
+        static ActivityExecutionScope none() {
+            return new ActivityExecutionScope(List.of(), false);
+        }
+
+        boolean isNotFound() {
+            return executionIds.isEmpty();
+        }
     }
 
     protected boolean tenantsEqual(@Nullable String first, @Nullable String second) {
