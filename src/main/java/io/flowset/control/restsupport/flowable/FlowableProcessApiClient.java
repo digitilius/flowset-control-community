@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Thin client of the Flowable Process API. Paths are relative to the engine base URL, which already contains the
@@ -111,4 +112,24 @@ public interface FlowableProcessApiClient {
     @GetMapping(value = "/history/historic-process-instances/{processInstanceId}", produces = "application/json")
     ResponseEntity<FlowableHistoricProcessInstance> getHistoricProcessInstance(
             @PathVariable("processInstanceId") String processInstanceId);
+
+    /**
+     * One page of runtime user tasks. This is the query endpoint, not {@code /runtime/tasks}, which creates a task.
+     */
+    @PostMapping(value = "/query/tasks", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableTask>> queryTasks(
+            @RequestBody FlowableTaskQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    /**
+     * One page of historic activity instances, used to resolve a task id for an activity instance id.
+     */
+    @PostMapping(value = "/query/historic-activity-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableHistoricActivityInstance>> queryHistoricActivityInstances(
+            @RequestBody Map<String, String> queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size);
 }
