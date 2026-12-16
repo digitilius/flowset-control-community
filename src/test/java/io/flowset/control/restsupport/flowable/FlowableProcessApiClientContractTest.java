@@ -706,6 +706,140 @@ class FlowableProcessApiClientContractTest {
         assertThat(activity.getTaskId()).isEqualTo("task-9");
     }
 
+    @Test
+    @DisplayName("Historic task query uses POST /query/historic-task-instances with JSON body and paging params")
+    void givenHistoricTaskQueryRequest_whenQueryHistoricTaskInstances_thenPostBodyQueryParamsAndResponseMapped()
+            throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if ("POST".equals(exchange.getRequestMethod()) && "/query/historic-task-instances".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"task-1","processDefinitionId":"invoice:3:abc","processInstanceId":"pi-1","executionId":"exec-1","name":"Approve invoice","description":"Check invoice","deleteReason":"completed","owner":"fozzie","assignee":"kermit","startTime":"2024-01-01T10:00:00Z","endTime":"2024-01-02T10:00:00Z","durationInMillis":86400000,"claimTime":"2024-01-01T11:00:00Z","taskDefinitionKey":"approveTask","formKey":"form-1","priority":50,"dueDate":"2024-01-03T10:00:00Z","parentTaskId":"parent-1","tenantId":"tenant-a"}],"total":1,"start":2,"size":25}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableHistoricTaskQueryRequest request = new FlowableHistoricTaskQueryRequest();
+        request.setTaskId("task-1");
+        request.setProcessInstanceId("pi-1");
+        request.setProcessDefinitionKey("invoice");
+        request.setTaskDefinitionKeyLike("%approve%");
+        request.setTaskNameLike("%Approve%");
+        request.setTaskAssigneeLike("%ker%");
+        request.setTaskCreatedAfter("2024-01-01T10:00:00Z");
+        request.setTaskCreatedBefore("2024-01-02T10:00:00Z");
+        request.setTenantId("tenant-a");
+
+        FlowableDataResponse<FlowableHistoricTaskInstance> page = client().queryHistoricTaskInstances(
+                request, 2, 25, "startTime", "desc").getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/historic-task-instances");
+        assertThat(query.get()).contains("start=2", "size=25", "sort=startTime", "order=desc");
+        assertThat(contentType.get()).contains("application/json");
+        assertThat(body.get()).contains("\"taskId\":\"task-1\"",
+                "\"processInstanceId\":\"pi-1\"",
+                "\"processDefinitionKey\":\"invoice\"",
+                "\"taskDefinitionKeyLike\":\"%approve%\"",
+                "\"taskNameLike\":\"%Approve%\"",
+                "\"taskAssigneeLike\":\"%ker%\"",
+                "\"taskCreatedAfter\":\"2024-01-01T10:00:00Z\"",
+                "\"taskCreatedBefore\":\"2024-01-02T10:00:00Z\"",
+                "\"tenantId\":\"tenant-a\"");
+        assertThat(page).isNotNull();
+        assertThat(page.getTotal()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
+        FlowableHistoricTaskInstance task = page.getData().getFirst();
+        assertThat(task.getId()).isEqualTo("task-1");
+        assertThat(task.getProcessDefinitionId()).isEqualTo("invoice:3:abc");
+        assertThat(task.getProcessInstanceId()).isEqualTo("pi-1");
+        assertThat(task.getExecutionId()).isEqualTo("exec-1");
+        assertThat(task.getName()).isEqualTo("Approve invoice");
+        assertThat(task.getDescription()).isEqualTo("Check invoice");
+        assertThat(task.getDeleteReason()).isEqualTo("completed");
+        assertThat(task.getOwner()).isEqualTo("fozzie");
+        assertThat(task.getAssignee()).isEqualTo("kermit");
+        assertThat(task.getStartTime()).isEqualTo("2024-01-01T10:00:00Z");
+        assertThat(task.getEndTime()).isEqualTo("2024-01-02T10:00:00Z");
+        assertThat(task.getDurationInMillis()).isEqualTo(86400000L);
+        assertThat(task.getClaimTime()).isEqualTo("2024-01-01T11:00:00Z");
+        assertThat(task.getTaskDefinitionKey()).isEqualTo("approveTask");
+        assertThat(task.getFormKey()).isEqualTo("form-1");
+        assertThat(task.getPriority()).isEqualTo(50);
+        assertThat(task.getDueDate()).isEqualTo("2024-01-03T10:00:00Z");
+        assertThat(task.getParentTaskId()).isEqualTo("parent-1");
+        assertThat(task.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Single historic task is fetched by GET /history/historic-task-instances/{taskId}")
+    void givenHistoricTaskId_whenGetHistoricTaskInstance_thenGetPathAndResponseMapped() throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            write(exchange, 200, """
+                    {"id":"task-1","processDefinitionId":"invoice:3:abc","startTime":"2024-01-01T10:00:00Z","tenantId":"tenant-a"}
+                    """);
+        });
+
+        FlowableHistoricTaskInstance task = client().getHistoricTaskInstance("task-1").getBody();
+
+        assertThat(method.get()).isEqualTo("GET");
+        assertThat(rawPath.get()).isEqualTo("/history/historic-task-instances/task-1");
+        assertThat(task).isNotNull();
+        assertThat(task.getId()).isEqualTo("task-1");
+        assertThat(task.getProcessDefinitionId()).isEqualTo("invoice:3:abc");
+        assertThat(task.getStartTime()).isEqualTo("2024-01-01T10:00:00Z");
+        assertThat(task.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Missing historic task returns structured not-found details")
+    void givenMissingHistoricTask_whenGetHistoricTaskInstance_thenNotFoundDetailsCarried() throws IOException {
+        server = server((exchange, path) -> write(exchange, 404,
+                "{\"message\":\"Not found\",\"exception\":\"Could not find a task with id 'missing'.\"}"));
+
+        assertThatThrownBy(() -> client().getHistoricTaskInstance("missing"))
+                .isInstanceOfSatisfying(RemoteProcessEngineException.class, exception -> {
+                    assertThat(exception.getEngineExceptionType()).isEqualTo("Not found");
+                    assertThat(exception.getResponseMessage()).contains("Could not find");
+                });
+    }
+
+    @Test
+    @DisplayName("Single runtime task is fetched by GET /runtime/tasks/{taskId}")
+    void givenRuntimeTaskId_whenGetTask_thenGetPathAndResponseMapped() throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            write(exchange, 200, "{\"id\":\"task-1\",\"suspended\":true,\"tenantId\":\"tenant-a\"}");
+        });
+
+        FlowableTask task = client().getTask("task-1").getBody();
+
+        assertThat(method.get()).isEqualTo("GET");
+        assertThat(rawPath.get()).isEqualTo("/runtime/tasks/task-1");
+        assertThat(task).isNotNull();
+        assertThat(task.getId()).isEqualTo("task-1");
+        assertThat(task.getSuspended()).isTrue();
+        assertThat(task.getTenantId()).isEqualTo("tenant-a");
+    }
+
     private FlowableProcessApiClient client() {
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         RequestInterceptor basic = template -> template.header("Authorization", "Basic " + Base64.getEncoder()

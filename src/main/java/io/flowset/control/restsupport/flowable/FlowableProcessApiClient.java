@@ -125,6 +125,27 @@ public interface FlowableProcessApiClient {
             @RequestParam(value = "order", required = false) String order);
 
     /**
+     * One runtime task by id.
+     */
+    @GetMapping(value = "/runtime/tasks/{taskId}", produces = "application/json")
+    ResponseEntity<FlowableTask> getTask(@PathVariable("taskId") String taskId);
+
+    /**
+     * One page of historic user tasks. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/historic-task-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableHistoricTaskInstance>> queryHistoricTaskInstances(
+            @RequestBody FlowableHistoricTaskQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    @GetMapping(value = "/history/historic-task-instances/{taskId}", produces = "application/json")
+    ResponseEntity<FlowableHistoricTaskInstance> getHistoricTaskInstance(
+            @PathVariable("taskId") String taskId);
+
+    /**
      * One page of historic activity instances, used to resolve a task id for an activity instance id.
      */
     @PostMapping(value = "/query/historic-activity-instances", consumes = "application/json", produces = "application/json")

@@ -17,6 +17,8 @@ import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
+import io.flowset.control.restsupport.flowable.FlowableHistoricTaskInstance;
+import io.flowset.control.restsupport.flowable.FlowableHistoricTaskQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableTask;
 import io.flowset.control.restsupport.flowable.FlowableTaskQueryRequest;
@@ -61,6 +63,7 @@ class FlowableUserTaskServiceImplTest {
     };
     private final AtomicReference<FeignClientCreationContext<?>> capturedContext = new AtomicReference<>();
     private final List<TaskQueryCall> queryCalls = new ArrayList<>();
+    private final List<HistoricTaskQueryCall> historicQueryCalls = new ArrayList<>();
     private final AtomicReference<Map<String, String>> activityRequestBody = new AtomicReference<>();
     private final AtomicReference<Integer> activityStart = new AtomicReference<>();
     private final AtomicReference<Integer> activitySize = new AtomicReference<>();
@@ -68,6 +71,7 @@ class FlowableUserTaskServiceImplTest {
     private BpmEngine engine;
     private FlowableUserTaskServiceImpl service;
     private Function<TaskQueryCall, FlowableDataResponse<FlowableTask>> queryResponder;
+    private Function<HistoricTaskQueryCall, FlowableDataResponse<FlowableHistoricTaskInstance>> historicQueryResponder;
 
     @BeforeEach
     void setUp() {
@@ -90,13 +94,32 @@ class FlowableUserTaskServiceImplTest {
             target.setAssignee(source.getAssignee());
             return target;
         });
+        when(mapper.toHistoricTaskData(any())).thenAnswer(invocation -> {
+            FlowableHistoricTaskInstance source = invocation.getArgument(0);
+            if (source == null) {
+                return null;
+            }
+            UserTaskData target = new UserTaskData();
+            target.setId(source.getId());
+            target.setTaskId(source.getId());
+            target.setAssignee(source.getAssignee());
+            target.setTenantId(source.getTenantId());
+            return target;
+        });
 
         queryCalls.clear();
+        historicQueryCalls.clear();
         queryResponder = call -> taskPage(List.of(), 0);
+        historicQueryResponder = call -> historicTaskPage(List.of(), 0);
         when(api.queryTasks(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             TaskQueryCall call = taskQueryCall(invocation);
             queryCalls.add(call);
             return ResponseEntity.ok(queryResponder.apply(call));
+        });
+        when(api.queryHistoricTaskInstances(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            HistoricTaskQueryCall call = historicTaskQueryCall(invocation);
+            historicQueryCalls.add(call);
+            return ResponseEntity.ok(historicQueryResponder.apply(call));
         });
 
         service = new FlowableUserTaskServiceImpl(engineService, feignClientProvider, authenticator,
@@ -534,12 +557,347 @@ class FlowableUserTaskServiceImplTest {
     }
 
     @Test
-    @DisplayName("History read stubs return empty, zero and null without HTTP calls")
-    void givenHistoryStubMethods_whenInvoked_thenEmptyZeroNullAndNoHttp() {
-        assertThat(service.findHistoricTasks(new UserTaskLoadContext())).isEmpty();
+    @DisplayName("Supported history filters, ISO UTC dates and tenant are sent in the historic query request")
+    void givenSupportedFilter_whenFindHistoricTasksAndCount_thenHistoricQueryRequestPopulated() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        UserTaskFilter filter = new UserTaskFilter();
+        filter.setProcessInstanceId("pi-1");
+        filter.setProcessDefinitionKey("invoice");
+        filter.setTaskKeyLike("approve");
+        filter.setTaskNameLike("Approve");
+        filter.setAssigneeLike("ker");
+        filter.setCreatedAfter(OffsetDateTime.of(2024, 1, 1, 10, 0, 0, 0, ZoneOffset.UTC));
+        filter.setCreatedBefore(OffsetDateTime.of(2024, 2, 1, 11, 30, 0, 0, ZoneOffset.ofHours(2)));
+        filter.setAssigned(true);
+        filter.setUnassigned(true);
+        filter.setActive(true);
+        filter.setSuspended(true);
+        historicQueryResponder = call -> historicTaskPage(List.of(historicTask("task-1", "kermit")), 1);
+
+        List<UserTaskData> result = service.findHistoricTasks(new UserTaskLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getHistoryTasksCount(filter);
+
+        assertThat(result).extracting(UserTaskData::getId).containsExactly("task-1");
+        assertThat(count).isEqualTo(1);
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls).allSatisfy(call -> {
+            FlowableHistoricTaskQueryRequest request = call.request();
+            assertThat(request.getProcessInstanceId()).isEqualTo("pi-1");
+            assertThat(request.getProcessDefinitionKey()).isEqualTo("invoice");
+            assertThat(request.getTaskDefinitionKeyLike()).isEqualTo("%approve%");
+            assertThat(request.getTaskNameLike()).isEqualTo("%Approve%");
+            assertThat(request.getTaskAssigneeLike()).isEqualTo("%ker%");
+            assertThat(request.getTaskCreatedAfter()).isEqualTo("2024-01-01T10:00:00Z");
+            assertThat(request.getTaskCreatedBefore()).isEqualTo("2024-02-01T09:30:00Z");
+            assertThat(request.getTenantId()).isEqualTo("tenant-a");
+            assertThat(request.getTaskId()).isNull();
+        });
+        assertThat(historicQueryCalls.get(0).start()).isZero();
+        assertThat(historicQueryCalls.get(0).size()).isEqualTo(10);
+        assertThat(historicQueryCalls.get(0).sort()).isNull();
+        assertThat(historicQueryCalls.get(0).order()).isNull();
+        assertThat(historicQueryCalls.get(1).start()).isZero();
+        assertThat(historicQueryCalls.get(1).size()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("Blank history text filters are omitted and tenant is not sent when absent")
+    void givenBlankHistoryFiltersAndNoTenant_whenFindHistoricTasks_thenOptionalFieldsOmitted() {
+        UserTaskFilter filter = new UserTaskFilter();
+        filter.setProcessInstanceId(" ");
+        filter.setProcessDefinitionKey("");
+        filter.setTaskKeyLike("  ");
+        filter.setTaskNameLike(" ");
+        filter.setAssigneeLike("");
+        filter.setActivityInstanceId("");
+
+        service.findHistoricTasks(new UserTaskLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(1));
+
+        assertThat(historicQueryCalls).singleElement().satisfies(call -> {
+            FlowableHistoricTaskQueryRequest request = call.request();
+            assertThat(request.getProcessInstanceId()).isNull();
+            assertThat(request.getProcessDefinitionKey()).isNull();
+            assertThat(request.getTaskDefinitionKeyLike()).isNull();
+            assertThat(request.getTaskNameLike()).isNull();
+            assertThat(request.getTaskAssigneeLike()).isNull();
+            assertThat(request.getTaskCreatedAfter()).isNull();
+            assertThat(request.getTaskCreatedBefore()).isNull();
+            assertThat(request.getTaskId()).isNull();
+            assertThat(request.getTenantId()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("History activityInstanceId resolves task id and restricts historic query; missing activity returns empty/zero")
+    void givenActivityInstanceFilter_whenFindHistoricTasksAndCount_thenResolvedTaskRestrictsQueryOrReturnsEmptyZero()
+            throws Exception {
+        stubActivityResponse(List.of(activity("act-1", "task-9")));
+        UserTaskFilter filter = new UserTaskFilter();
+        filter.setActivityInstanceId("act-1");
+        filter.setProcessInstanceId("pi-1");
+        historicQueryResponder = call -> historicTaskPage(List.of(historicTask("task-9", "kermit")), 1);
+
+        List<UserTaskData> result = service.findHistoricTasks(new UserTaskLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getHistoryTasksCount(filter);
+
+        assertThat(result).extracting(UserTaskData::getId).containsExactly("task-9");
+        assertThat(count).isEqualTo(1);
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls).allSatisfy(call -> {
+            assertThat(call.request().getTaskId()).isEqualTo("task-9");
+            assertThat(call.request().getProcessInstanceId()).isEqualTo("pi-1");
+        });
+        verify(api, org.mockito.Mockito.times(2)).queryHistoricActivityInstances(any(), any(), any());
+
+        historicQueryCalls.clear();
+        stubActivityResponse(List.of(activity("act-1", null)));
+        assertThat(service.findHistoricTasks(new UserTaskLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).isEmpty();
+        assertThat(service.getHistoryTasksCount(filter)).isZero();
+        assertThat(historicQueryCalls).isEmpty();
+
+        RemoteProcessEngineException notFound = new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find an activity instance");
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenThrow(notFound);
+        assertThat(service.findHistoricTasks(new UserTaskLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).isEmpty();
+        assertThat(service.getHistoryTasksCount(filter)).isZero();
+        assertThat(historicQueryCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("History grid columns map to Flowable sort fields and unsupported sort is left unset")
+    void givenSorts_whenFindHistoricTasks_thenSupportedMappedAndUnsupportedLeftUnset() {
+        Map<String, String> expected = new java.util.LinkedHashMap<>();
+        expected.put("taskId", "taskInstanceId");
+        expected.put("id", "taskInstanceId");
+        expected.put("name", "name");
+        expected.put("assignee", "assignee");
+        expected.put("startTime", "startTime");
+        expected.put("endTime", "endTime");
+        expected.put("dueDate", "dueDate");
+        expected.put("createTime", "startTime");
+        expected.put("taskDefinitionKey", "taskDefinitionKey");
+        expected.put("duration", "duration");
+        expected.put("processDefinitionKey", null);
+
+        expected.forEach((property, flowableField) -> {
+            historicQueryCalls.clear();
+            service.findHistoricTasks(new UserTaskLoadContext()
+                    .setFirstResult(0)
+                    .setMaxResults(5)
+                    .setSort(Sort.by(Sort.Direction.DESC, property)));
+
+            assertThat(historicQueryCalls).hasSize(1);
+            HistoricTaskQueryCall call = historicQueryCalls.getFirst();
+            if (flowableField == null) {
+                assertThat(call.sort()).as("sort for " + property).isNull();
+                assertThat(call.order()).as("order for " + property).isNull();
+            } else {
+                assertThat(call.sort()).as("sort for " + property).isEqualTo(flowableField);
+                assertThat(call.order()).as("order for " + property).isEqualTo("desc");
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("A single null history paging value loads all pages with size 500")
+    void givenPartialPaging_whenFindHistoricTasks_thenAllPagesLoadedWithSize500() {
+        historicQueryResponder = call -> {
+            if (call.start() == 0) {
+                return historicTaskPage(historicTasks(500), 501);
+            }
+            if (call.start() == 500) {
+                return historicTaskPage(List.of(historicTask("id-500", null)), 501);
+            }
+            throw new AssertionError("Unexpected start " + call.start());
+        };
+
+        List<UserTaskData> result = service.findHistoricTasks(new UserTaskLoadContext().setFirstResult(2));
+
+        assertThat(result).hasSize(501);
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls).allSatisfy(call -> assertThat(call.size()).isEqualTo(500));
+        assertThat(historicQueryCalls.get(1).start()).isEqualTo(500);
+    }
+
+    @Test
+    @DisplayName("History connection errors throw EngineConnectionFailedException; non-2xx and null body return empty/zero")
+    void givenHistoryErrors_whenFindHistoricTasksAndCount_thenExpectedHandling() {
+        RuntimeException connectionFailure = new RuntimeException(new ConnectException("Connection refused"));
+        historicQueryResponder = call -> {
+            throw connectionFailure;
+        };
+
+        assertThatThrownBy(() -> service.findHistoricTasks(new UserTaskLoadContext()
+                .setFirstResult(0)
+                .setMaxResults(10)))
+                .isInstanceOfSatisfying(EngineConnectionFailedException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(-1));
+        assertThatThrownBy(() -> service.getHistoryTasksCount(null))
+                .isInstanceOfSatisfying(EngineConnectionFailedException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(-1));
+
+        org.mockito.Mockito.doReturn(ResponseEntity.status(500).build())
+                .when(api).queryHistoricTaskInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricTasks(new UserTaskLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isEmpty();
         assertThat(service.getHistoryTasksCount(null)).isZero();
+
+        org.mockito.Mockito.doAnswer(invocation -> ResponseEntity.ok(null))
+                .when(api).queryHistoricTaskInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricTasks(new UserTaskLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isEmpty();
+        assertThat(service.getHistoryTasksCount(null)).isZero();
+
+        RemoteProcessEngineException failure = new RemoteProcessEngineException("Bad request")
+                .withEngineExceptionType("Bad request")
+                .withResponseMessage("Invalid query");
+        org.mockito.Mockito.doThrow(failure)
+                .when(api).queryHistoricTaskInstances(any(), any(), any(), any(), any());
+        assertThatThrownBy(() -> service.findHistoricTasks(new UserTaskLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isSameAs(failure);
+        assertThatThrownBy(() -> service.getHistoryTasksCount(null)).isSameAs(failure);
+    }
+
+    @Test
+    @DisplayName("Running historic task detail gets suspended flag from runtime task")
+    void givenRunningHistoricTask_whenFindTaskById_thenRuntimeSuspendedFlagApplied() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        FlowableHistoricTaskInstance row = historicTask("task-1", "kermit");
+        row.setTenantId("tenant-a");
+        row.setEndTime(null);
+        when(api.getHistoricTaskInstance("task-1")).thenReturn(ResponseEntity.ok(row));
+        FlowableTask runtime = task("task-1", "kermit");
+        runtime.setSuspended(true);
+        when(api.getTask("task-1")).thenReturn(ResponseEntity.ok(runtime));
+
+        UserTaskData result = service.findTaskById("task-1");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getSuspended()).isTrue();
+        verify(api).getTask("task-1");
+    }
+
+    @Test
+    @DisplayName("Running historic task detail maps false suspended flag from runtime task")
+    void givenRunningHistoricTaskWithUnsuspendedRuntime_whenFindTaskById_thenFalseSuspendedFlagApplied() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        FlowableHistoricTaskInstance row = historicTask("task-1", "kermit");
+        row.setTenantId("tenant-a");
+        when(api.getHistoricTaskInstance("task-1")).thenReturn(ResponseEntity.ok(row));
+        FlowableTask runtime = task("task-1", "kermit");
+        runtime.setSuspended(false);
+        when(api.getTask("task-1")).thenReturn(ResponseEntity.ok(runtime));
+
+        UserTaskData result = service.findTaskById("task-1");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getSuspended()).isFalse();
+        verify(api).getTask("task-1");
+    }
+
+    @Test
+    @DisplayName("Running historic task detail returns task with null suspended when runtime task is not found")
+    void givenRunningHistoricTaskAndRuntimeNotFound_whenFindTaskById_thenTaskReturnedWithNullSuspended() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        FlowableHistoricTaskInstance row = historicTask("task-1", "kermit");
+        row.setTenantId("tenant-a");
+        when(api.getHistoricTaskInstance("task-1")).thenReturn(ResponseEntity.ok(row));
+        when(api.getTask("task-1")).thenThrow(new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find a task with id 'task-1'."));
+
+        UserTaskData result = service.findTaskById("task-1");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo("task-1");
+        assertThat(result.getSuspended()).isNull();
+    }
+
+    @Test
+    @DisplayName("Completed historic task detail makes no runtime call and keeps suspended null")
+    void givenCompletedHistoricTask_whenFindTaskById_thenNoRuntimeCallAndSuspendedNull() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        FlowableHistoricTaskInstance row = historicTask("task-1", "kermit");
+        row.setTenantId("tenant-a");
+        row.setEndTime("2024-01-02T10:00:00Z");
+        when(api.getHistoricTaskInstance("task-1")).thenReturn(ResponseEntity.ok(row));
+
+        UserTaskData result = service.findTaskById("task-1");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo("task-1");
+        assertThat(result.getSuspended()).isNull();
+        verify(api, org.mockito.Mockito.never()).getTask(any());
+    }
+
+    @Test
+    @DisplayName("Task detail treats blank and null tenants as equal and rejects tenant mismatch")
+    void givenTenantVariants_whenFindTaskById_thenNullAndBlankEqualAndMismatchReturnsNull() {
+        FlowableHistoricTaskInstance row = historicTask("task-1", "kermit");
+        row.setTenantId(null);
+        row.setEndTime("2024-01-02T10:00:00Z");
+        when(api.getHistoricTaskInstance("task-1")).thenReturn(ResponseEntity.ok(row));
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("");
+        assertThat(service.findTaskById("task-1")).isNotNull();
+
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn(null);
+        row.setTenantId("");
+        assertThat(service.findTaskById("task-1")).isNotNull();
+
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        row.setTenantId("tenant-b");
         assertThat(service.findTaskById("task-1")).isNull();
-        verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
+    }
+
+    @Test
+    @DisplayName("Task detail returns task of any tenant when current user tenant is null")
+    void givenNullCurrentUserTenant_whenFindTaskById_thenTaskReturnedRegardlessOfTenant() {
+        FlowableHistoricTaskInstance row = historicTask("task-1", "kermit");
+        row.setTenantId("tenant-a");
+        row.setEndTime("2024-01-02T10:00:00Z");
+        when(api.getHistoricTaskInstance("task-1")).thenReturn(ResponseEntity.ok(row));
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn(null);
+
+        UserTaskData result = service.findTaskById("task-1");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo("task-1");
+    }
+
+    @Test
+    @DisplayName("Task detail returns null for not found, non-2xx, null body and throws on connection error")
+    void givenTaskDetailErrors_whenFindTaskById_thenNotFoundAndErrorsHandled() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+
+        RemoteProcessEngineException notFound = new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find a task with id 'missing'.");
+        when(api.getHistoricTaskInstance("missing")).thenThrow(notFound);
+        assertThat(service.findTaskById("missing")).isNull();
+
+        when(api.getHistoricTaskInstance("non-2xx")).thenReturn(ResponseEntity.status(500).build());
+        assertThat(service.findTaskById("non-2xx")).isNull();
+
+        when(api.getHistoricTaskInstance("null-body")).thenAnswer(invocation -> ResponseEntity.ok(null));
+        assertThat(service.findTaskById("null-body")).isNull();
+
+        when(api.getHistoricTaskInstance("connection")).thenThrow(
+                new RuntimeException(new ConnectException("Connection refused")));
+        assertThatThrownBy(() -> service.findTaskById("connection"))
+                .isInstanceOfSatisfying(EngineConnectionFailedException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(-1));
     }
 
     @Test
@@ -559,6 +917,28 @@ class FlowableUserTaskServiceImplTest {
             activitySize.set(invocation.getArgument(2));
             return ResponseEntity.ok(activityPage(rows));
         });
+    }
+
+    private static FlowableDataResponse<FlowableHistoricTaskInstance> historicTaskPage(
+            List<FlowableHistoricTaskInstance> rows, long total) {
+        FlowableDataResponse<FlowableHistoricTaskInstance> response = new FlowableDataResponse<>();
+        response.setData(rows);
+        response.setTotal(total);
+        response.setSize(rows.size());
+        return response;
+    }
+
+    private static List<FlowableHistoricTaskInstance> historicTasks(int count) {
+        return IntStream.range(0, count)
+                .mapToObj(index -> historicTask("id-" + index, null))
+                .toList();
+    }
+
+    private static FlowableHistoricTaskInstance historicTask(String id, String assignee) {
+        FlowableHistoricTaskInstance task = new FlowableHistoricTaskInstance();
+        task.setId(id);
+        task.setAssignee(assignee);
+        return task;
     }
 
     private static FlowableDataResponse<FlowableTask> taskPage(List<FlowableTask> rows, long total) {
@@ -603,7 +983,16 @@ class FlowableUserTaskServiceImplTest {
                 invocation.getArgument(3), invocation.getArgument(4));
     }
 
+    private static HistoricTaskQueryCall historicTaskQueryCall(InvocationOnMock invocation) {
+        return new HistoricTaskQueryCall(invocation.getArgument(0), invocation.getArgument(1),
+                invocation.getArgument(2), invocation.getArgument(3), invocation.getArgument(4));
+    }
+
     private record TaskQueryCall(FlowableTaskQueryRequest request, Integer start, Integer size,
                                  String sort, String order) {
+    }
+
+    private record HistoricTaskQueryCall(FlowableHistoricTaskQueryRequest request, Integer start, Integer size,
+                                         String sort, String order) {
     }
 }

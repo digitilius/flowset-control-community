@@ -6,6 +6,7 @@
 package io.flowset.control.mapper;
 
 import io.flowset.control.entity.UserTaskData;
+import io.flowset.control.restsupport.flowable.FlowableHistoricTaskInstance;
 import io.flowset.control.restsupport.flowable.FlowableTask;
 import io.jmix.core.Metadata;
 import org.junit.jupiter.api.BeforeEach;
@@ -151,4 +152,87 @@ class FlowableTaskMapperTest {
     void givenNullSource_whenMap_thenNullReturned() {
         assertThat(mapper.toRuntimeTaskData(null)).isNull();
     }
+    @Test
+    @DisplayName("Historic response fields are mapped with startTime as createTime, UTC dates and definition key from the right")
+    void givenHistoricTask_whenMap_thenAllHistoricFieldsMapped() {
+        FlowableHistoricTaskInstance source = new FlowableHistoricTaskInstance();
+        source.setId("task-2");
+        source.setProcessDefinitionId("finance:invoice:3:abc");
+        source.setProcessInstanceId("pi-2");
+        source.setExecutionId("exec-2");
+        source.setName("Approve payment");
+        source.setDescription("Approve the payment");
+        source.setPriority(75);
+        source.setAssignee("kermit");
+        source.setOwner("fozzie");
+        source.setParentTaskId("parent-2");
+        source.setTaskDefinitionKey("approvePayment");
+        source.setFormKey("form-2");
+        source.setTenantId("tenant-b");
+        source.setDeleteReason("completed");
+        source.setDurationInMillis(3600000L);
+        source.setStartTime("2024-01-01T12:00:00+02:00");
+        source.setEndTime("2024-01-01T14:00:00+02:00");
+        source.setDueDate("2024-01-02T10:00:00+0000");
+
+        UserTaskData result = mapper.toHistoricTaskData(source);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo("task-2");
+        assertThat(result.getTaskId()).isEqualTo("task-2");
+        assertThat(result.getProcessDefinitionId()).isEqualTo("finance:invoice:3:abc");
+        assertThat(result.getProcessDefinitionKey()).isEqualTo("finance:invoice");
+        assertThat(result.getProcessInstanceId()).isEqualTo("pi-2");
+        assertThat(result.getExecutionId()).isEqualTo("exec-2");
+        assertThat(result.getName()).isEqualTo("Approve payment");
+        assertThat(result.getDescription()).isEqualTo("Approve the payment");
+        assertThat(result.getPriority()).isEqualTo(75);
+        assertThat(result.getAssignee()).isEqualTo("kermit");
+        assertThat(result.getOwner()).isEqualTo("fozzie");
+        assertThat(result.getParentTaskId()).isEqualTo("parent-2");
+        assertThat(result.getTaskDefinitionKey()).isEqualTo("approvePayment");
+        assertThat(result.getFormKey()).isEqualTo("form-2");
+        assertThat(result.getTenantId()).isEqualTo("tenant-b");
+        assertThat(result.getDeleteReason()).isEqualTo("completed");
+        assertThat(result.getDuration()).isEqualTo(3600000L);
+        assertThat(result.getSuspended()).isNull();
+        assertThat(result.getDelegationState()).isNull();
+        assertThat(result.getActivityInstanceId()).isNull();
+
+        Instant expectedStart = Instant.parse("2024-01-01T10:00:00Z");
+        Instant expectedEnd = Instant.parse("2024-01-01T12:00:00Z");
+        Instant expectedDue = Instant.parse("2024-01-02T10:00:00Z");
+        assertThat(result.getStartTime().toInstant()).isEqualTo(expectedStart);
+        assertThat(result.getStartTime().getOffset()).isEqualTo(ZoneOffset.UTC);
+        assertThat(result.getCreateTime().toInstant()).isEqualTo(expectedStart);
+        assertThat(result.getCreateTime().getOffset()).isEqualTo(ZoneOffset.UTC);
+        assertThat(result.getEndTime().toInstant()).isEqualTo(expectedEnd);
+        assertThat(result.getEndTime().getOffset()).isEqualTo(ZoneOffset.UTC);
+        assertThat(result.getDueDate().toInstant()).isEqualTo(expectedDue);
+        assertThat(result.getDueDate().getOffset()).isEqualTo(ZoneOffset.UTC);
+    }
+
+    @Test
+    @DisplayName("Historic task with null, blank and invalid dates maps dates to null")
+    void givenHistoricTaskWithNullAndInvalidDates_whenMap_thenDatesNull() {
+        FlowableHistoricTaskInstance source = new FlowableHistoricTaskInstance();
+        source.setId("task-2");
+        source.setStartTime(" ");
+        source.setEndTime("not-a-date");
+        source.setDueDate(null);
+
+        UserTaskData result = mapper.toHistoricTaskData(source);
+
+        assertThat(result.getStartTime()).isNull();
+        assertThat(result.getCreateTime()).isNull();
+        assertThat(result.getEndTime()).isNull();
+        assertThat(result.getDueDate()).isNull();
+    }
+
+    @Test
+    @DisplayName("Null historic source maps to null")
+    void givenNullHistoricSource_whenMap_thenNullReturned() {
+        assertThat(mapper.toHistoricTaskData(null)).isNull();
+    }
+
 }

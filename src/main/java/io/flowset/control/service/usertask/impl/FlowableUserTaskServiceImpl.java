@@ -20,6 +20,8 @@ import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
+import io.flowset.control.restsupport.flowable.FlowableHistoricTaskInstance;
+import io.flowset.control.restsupport.flowable.FlowableHistoricTaskQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
 import io.flowset.control.restsupport.flowable.FlowableTask;
@@ -71,6 +73,25 @@ public class FlowableUserTaskServiceImpl implements UserTaskService {
             Map.entry("tenantId", "tenantId"),
             Map.entry("assignee", "assignee"),
             Map.entry("owner", "owner"));
+    protected static final Map<String, String> HISTORY_SORT_PROPERTIES = Map.ofEntries(
+            Map.entry("id", "taskInstanceId"),
+            Map.entry("taskId", "taskInstanceId"),
+            Map.entry("name", "name"),
+            Map.entry("description", "description"),
+            Map.entry("dueDate", "dueDate"),
+            Map.entry("createTime", "startTime"),
+            Map.entry("startTime", "startTime"),
+            Map.entry("endTime", "endTime"),
+            Map.entry("priority", "priority"),
+            Map.entry("executionId", "executionId"),
+            Map.entry("processInstanceId", "processInstanceId"),
+            Map.entry("processDefinitionId", "processDefinitionId"),
+            Map.entry("tenantId", "tenantId"),
+            Map.entry("assignee", "assignee"),
+            Map.entry("owner", "owner"),
+            Map.entry("taskDefinitionKey", "taskDefinitionKey"),
+            Map.entry("duration", "duration"),
+            Map.entry("deleteReason", "deleteReason"));
 
     protected final EngineService engineService;
     protected final FeignClientProvider feignClientProvider;
@@ -195,12 +216,81 @@ public class FlowableUserTaskServiceImpl implements UserTaskService {
 
     @Override
     public List<UserTaskData> findHistoricTasks(UserTaskLoadContext loadContext) {
-        return List.of();
+        try {
+            UserTaskFilter filter = loadContext.getFilter();
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+            FlowableHistoricTaskQueryRequest request = buildHistoricTaskQueryRequest(filter, tenantId);
+
+            if (hasActivityInstanceFilter(filter)) {
+                String activityTaskId = findActivityInstanceTaskId(client, filter.getActivityInstanceId());
+                if (activityTaskId == null) {
+                    return List.of();
+                }
+                request.setTaskId(activityTaskId);
+            }
+
+            List<FlowableHistoricTaskInstance> tasks;
+            if (loadContext.getFirstResult() != null && loadContext.getMaxResults() != null) {
+                FlowableQueries.FlowableListQuery page = FlowableQueries.list(
+                        loadContext.getFirstResult(), loadContext.getMaxResults(), loadContext.getSort(),
+                        HISTORY_SORT_PROPERTIES);
+                FlowableDataResponse<FlowableHistoricTaskInstance> response = loadHistoricTaskPage(client, request, page);
+                if (response == null) {
+                    return List.of();
+                }
+                tasks = response.getData();
+            } else {
+                tasks = loadAllHistoricTaskPages(client, request, loadContext.getSort());
+                if (tasks == null) {
+                    return List.of();
+                }
+            }
+            return mapHistoricTasks(tasks);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic user tasks because BPM engine not selected");
+                return List.of();
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic user tasks because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public long getHistoryTasksCount(@Nullable UserTaskFilter filter) {
-        return 0;
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+            FlowableHistoricTaskQueryRequest request = buildHistoricTaskQueryRequest(filter, tenantId);
+
+            if (hasActivityInstanceFilter(filter)) {
+                String activityTaskId = findActivityInstanceTaskId(client, filter.getActivityInstanceId());
+                if (activityTaskId == null) {
+                    return 0;
+                }
+                request.setTaskId(activityTaskId);
+            }
+
+            FlowableDataResponse<FlowableHistoricTaskInstance> response = loadHistoricTaskPage(
+                    client, request, FlowableQueries.list(0, 1));
+            return response != null ? response.getTotal() : 0;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic user task count because BPM engine not selected");
+                return 0;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic user task count because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -216,7 +306,61 @@ public class FlowableUserTaskServiceImpl implements UserTaskService {
     @Nullable
     @Override
     public UserTaskData findTaskById(String taskId) {
-        return null;
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+            ResponseEntity<FlowableHistoricTaskInstance> response =
+                    client.getHistoricTaskInstance(taskId);
+            if (response == null || response.getStatusCode() == null
+                    || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                log.warn("Unable to load historic user task by id '{}' because it was not returned", taskId);
+                return null;
+            }
+
+            FlowableHistoricTaskInstance row = response.getBody();
+            if (tenantId != null && !tenantsEqual(tenantId, row.getTenantId())) {
+                log.warn("Historic user task by id '{}' belongs to another tenant", taskId);
+                return null;
+            }
+
+            UserTaskData data = taskMapper.toHistoricTaskData(row);
+            if (data != null && row.getEndTime() == null) {
+                loadRuntimeSuspendedFlag(client, taskId, data);
+            }
+            return data;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic user task by id '{}' because BPM engine not selected", taskId);
+                return null;
+            }
+            if (isNotFound(e)) {
+                log.warn("Historic user task by id '{}' not found: {}", taskId, e.getMessage());
+                return null;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic user task by id '{}' because of connection error: {}",
+                        taskId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
+    }
+
+    protected void loadRuntimeSuspendedFlag(FlowableProcessApiClient client, String taskId, UserTaskData data) {
+        try {
+            ResponseEntity<FlowableTask> response = client.getTask(taskId);
+            if (response == null || response.getStatusCode() == null
+                    || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return;
+            }
+            FlowableTask runtimeTask = response.getBody();
+            data.setSuspended(Boolean.TRUE.equals(runtimeTask.getSuspended()));
+        } catch (RuntimeException e) {
+            if (!isNotFound(e)) {
+                throw e;
+            }
+        }
     }
 
     protected FlowableProcessApiClient createClient() {
@@ -309,6 +453,90 @@ public class FlowableUserTaskServiceImpl implements UserTaskService {
             }
             throw e;
         }
+    }
+
+    protected FlowableHistoricTaskQueryRequest buildHistoricTaskQueryRequest(
+            @Nullable UserTaskFilter filter, @Nullable String tenantId) {
+        FlowableHistoricTaskQueryRequest request = new FlowableHistoricTaskQueryRequest();
+        if (filter != null) {
+            request.setProcessInstanceId(textFilter(filter.getProcessInstanceId()));
+            request.setProcessDefinitionKey(textFilter(filter.getProcessDefinitionKey()));
+            request.setTaskDefinitionKeyLike(likeFilter(filter.getTaskKeyLike()));
+            request.setTaskNameLike(likeFilter(filter.getTaskNameLike()));
+            request.setTaskAssigneeLike(likeFilter(filter.getAssigneeLike()));
+            request.setTaskCreatedAfter(toIsoDate(filter.getCreatedAfter()));
+            request.setTaskCreatedBefore(toIsoDate(filter.getCreatedBefore()));
+        }
+        applyHistoricTenant(request, tenantId);
+        return request;
+    }
+
+    @Nullable
+    protected FlowableDataResponse<FlowableHistoricTaskInstance> loadHistoricTaskPage(
+            FlowableProcessApiClient client,
+            FlowableHistoricTaskQueryRequest request,
+            FlowableQueries.FlowableListQuery page) {
+        ResponseEntity<FlowableDataResponse<FlowableHistoricTaskInstance>> response =
+                client.queryHistoricTaskInstances(request, page.start(), page.size(), page.sort(), page.order());
+        if (response == null || response.getStatusCode() == null || !response.getStatusCode().is2xxSuccessful()) {
+            log.error("Error on historic user tasks loading, query: {}, status code: {}", request,
+                    response != null ? response.getStatusCode() : null);
+            return null;
+        }
+        FlowableDataResponse<FlowableHistoricTaskInstance> body = response.getBody();
+        if (body == null) {
+            log.error("Error on historic user tasks loading, query: {}: response body is empty", request);
+            return null;
+        }
+        if (body.getData() == null) {
+            body.setData(List.of());
+        }
+        return body;
+    }
+
+    @Nullable
+    protected List<FlowableHistoricTaskInstance> loadAllHistoricTaskPages(
+            FlowableProcessApiClient client,
+            FlowableHistoricTaskQueryRequest request,
+            @Nullable Sort sort) {
+        List<FlowableHistoricTaskInstance> result = new ArrayList<>();
+        int start = 0;
+        while (true) {
+            FlowableQueries.FlowableListQuery page = FlowableQueries.list(
+                    start, UNPAGED_PAGE_SIZE, sort, HISTORY_SORT_PROPERTIES);
+            FlowableDataResponse<FlowableHistoricTaskInstance> response = loadHistoricTaskPage(client, request, page);
+            if (response == null) {
+                return null;
+            }
+            List<FlowableHistoricTaskInstance> data = response.getData();
+            result.addAll(data);
+
+            if (data.isEmpty() || result.size() >= response.getTotal() || data.size() < UNPAGED_PAGE_SIZE) {
+                return result;
+            }
+            start += data.size();
+        }
+    }
+
+    protected List<UserTaskData> mapHistoricTasks(@Nullable Collection<FlowableHistoricTaskInstance> tasks) {
+        if (tasks == null) {
+            return List.of();
+        }
+        return tasks.stream()
+                .filter(Objects::nonNull)
+                .map(taskMapper::toHistoricTaskData)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    protected void applyHistoricTenant(FlowableHistoricTaskQueryRequest request, @Nullable String tenantId) {
+        if (tenantId != null) {
+            request.setTenantId(tenantId);
+        }
+    }
+
+    protected boolean tenantsEqual(@Nullable String first, @Nullable String second) {
+        return Objects.equals(first != null ? first : "", second != null ? second : "");
     }
 
     @Nullable
