@@ -9,6 +9,7 @@ import io.flowset.control.entity.engine.BpmEngine;
 import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.service.activity.ActivityService;
 import io.flowset.control.service.activity.impl.Camunda7ActivityServiceImpl;
+import io.flowset.control.service.activity.impl.FlowableActivityServiceImpl;
 import io.flowset.control.service.activity.impl.NoopActivityServiceImpl;
 import io.flowset.control.service.batch.BatchService;
 import io.flowset.control.service.batch.impl.Camunda7BatchServiceImpl;
@@ -353,7 +354,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
     }
 
     @Test
-    @DisplayName("Flowable connection provider, deployment, process definition, process instance, user task and variable services and remaining noop services returned")
+    @DisplayName("Flowable connection provider, activity, deployment, process definition, process instance, user task and variable services and remaining noop services returned")
     void givenSelectedFlowableEngine_whenGetServices_thenFlowableServicesAndOtherNoopServicesReturned() {
         //given
         BpmEngine engine = controlTestDataCreator.createRandomBpmEngine("Flowable", true);
@@ -363,7 +364,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
         //when and then
         assertThat(engineOperationServiceProvider.getConnectionProvider(EngineType.FLOWABLE))
                 .isInstanceOf(FlowableEngineConnectionProvider.class);
-        assertThat(engineOperationServiceProvider.getActivityService()).isInstanceOf(NoopActivityServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getActivityService()).isInstanceOf(FlowableActivityServiceImpl.class);
         assertThat(engineOperationServiceProvider.getBatchService()).isInstanceOf(NoopBatchServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDashboardService(engine)).isInstanceOf(NoopDashboardServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDecisionDefinitionService())
