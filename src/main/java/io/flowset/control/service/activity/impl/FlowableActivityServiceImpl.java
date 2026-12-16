@@ -21,9 +21,12 @@ import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableActivityInstanceQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
+import io.flowset.control.restsupport.flowable.FlowableExecution;
+import io.flowset.control.restsupport.flowable.FlowableExecutionQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstanceQueryRequest;
+import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
 import io.flowset.control.service.activity.ActivityLoadContext;
@@ -40,10 +43,15 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
@@ -148,7 +156,104 @@ public class FlowableActivityServiceImpl implements ActivityService {
 
     @Override
     public List<ActivityInstanceTreeItem> getActivityInstancesTree(String processInstanceId) {
-        return List.of();
+        if (StringUtils.isBlank(processInstanceId)) {
+            return List.of();
+        }
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+
+            FlowableActivityInstanceQueryRequest activityRequest = new FlowableActivityInstanceQueryRequest();
+            activityRequest.setProcessInstanceId(processInstanceId);
+            activityRequest.setFinished(false);
+            applyTenant(activityRequest, tenantId);
+
+            List<FlowableHistoricActivityInstance> activities = loadAllActivityPages(client, activityRequest);
+            if (activities == null || activities.isEmpty()) {
+                return List.of();
+            }
+
+            FlowableExecutionQueryRequest executionRequest = new FlowableExecutionQueryRequest();
+            executionRequest.setProcessInstanceId(processInstanceId);
+            applyTenant(executionRequest, tenantId);
+
+            List<FlowableExecution> executions = loadAllExecutionPages(client, executionRequest);
+            if (executions == null) {
+                return List.of();
+            }
+
+            Map<String, String> parentByExecutionId = new LinkedHashMap<>();
+            for (FlowableExecution execution : executions) {
+                if (execution != null && StringUtils.isNotBlank(execution.getId())) {
+                    parentByExecutionId.put(execution.getId(), textFilter(execution.getParentId()));
+                }
+            }
+
+            String rowDefinitionId = firstProcessDefinitionId(activities);
+            FlowableHistoricProcessInstance historicProcessInstance =
+                    loadHistoricProcessInstance(client, processInstanceId);
+            String rootLabel = resolveRootLabel(historicProcessInstance, rowDefinitionId);
+            ActivityInstanceTreeItem root = activityMapper.createRootTreeItem(processInstanceId, rootLabel);
+
+            List<ActivityInstanceTreeItem> activityItems = new ArrayList<>();
+            Map<ActivityInstanceTreeItem, String> executionByItem = new IdentityHashMap<>();
+            Map<String, ActivityInstanceTreeItem> itemByExecutionId = new LinkedHashMap<>();
+            for (FlowableHistoricActivityInstance row : activities) {
+                if (row == null) {
+                    continue;
+                }
+                ActivityInstanceTreeItem item = activityMapper.toTreeItem(row);
+                if (item == null) {
+                    continue;
+                }
+                String executionId = textFilter(row.getExecutionId());
+                if (executionId == null) {
+                    executionId = firstExecutionId(item);
+                }
+                activityItems.add(item);
+                executionByItem.put(item, executionId);
+                if (executionId != null) {
+                    itemByExecutionId.putIfAbsent(executionId, item);
+                }
+            }
+            if (activityItems.isEmpty()) {
+                return List.of();
+            }
+
+            for (ActivityInstanceTreeItem item : activityItems) {
+                String executionId = executionByItem.get(item);
+                ActivityInstanceTreeItem parent = resolveParent(item, executionId, root,
+                        parentByExecutionId, itemByExecutionId);
+                item.setParentActivityInstance(parent);
+            }
+            breakParentCycles(activityItems, root);
+
+            Map<ActivityInstanceTreeItem, List<ActivityInstanceTreeItem>> children = new IdentityHashMap<>();
+            for (ActivityInstanceTreeItem item : activityItems) {
+                children.computeIfAbsent(item.getParentActivityInstance(), key -> new ArrayList<>()).add(item);
+            }
+
+            List<ActivityInstanceTreeItem> result = new ArrayList<>();
+            result.add(root);
+            appendChildren(root, children, result);
+            return result;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load activity instances tree because BPM engine not selected");
+                return List.of();
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load activity instances tree because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            if (isNotFound(e)) {
+                log.warn("Unable to load activity instances tree because process instance was not found: {}",
+                        e.getMessage());
+                return List.of();
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -306,6 +411,141 @@ public class FlowableActivityServiceImpl implements ActivityService {
         }
     }
 
+    protected ActivityInstanceTreeItem resolveParent(ActivityInstanceTreeItem item,
+                                                     @Nullable String executionId,
+                                                     ActivityInstanceTreeItem root,
+                                                     Map<String, String> parentByExecutionId,
+                                                     Map<String, ActivityInstanceTreeItem> itemByExecutionId) {
+        if (executionId == null) {
+            return root;
+        }
+        Set<String> visited = new HashSet<>();
+        visited.add(executionId);
+        String ancestorExecutionId = parentByExecutionId.get(executionId);
+        while (ancestorExecutionId != null) {
+            if (!visited.add(ancestorExecutionId)) {
+                return root;
+            }
+            ActivityInstanceTreeItem candidate = itemByExecutionId.get(ancestorExecutionId);
+            if (candidate != null && candidate != item) {
+                return candidate;
+            }
+            ancestorExecutionId = parentByExecutionId.get(ancestorExecutionId);
+        }
+        return root;
+    }
+
+    protected void breakParentCycles(List<ActivityInstanceTreeItem> items, ActivityInstanceTreeItem root) {
+        for (ActivityInstanceTreeItem item : items) {
+            Set<ActivityInstanceTreeItem> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            ActivityInstanceTreeItem current = item;
+            while (current != null) {
+                if (!visited.add(current)) {
+                    item.setParentActivityInstance(root);
+                    break;
+                }
+                current = current.getParentActivityInstance();
+            }
+        }
+    }
+
+    protected void appendChildren(ActivityInstanceTreeItem parent,
+                                  Map<ActivityInstanceTreeItem, List<ActivityInstanceTreeItem>> children,
+                                  List<ActivityInstanceTreeItem> result) {
+        List<ActivityInstanceTreeItem> parentChildren = children.get(parent);
+        if (parentChildren == null) {
+            return;
+        }
+        for (ActivityInstanceTreeItem child : parentChildren) {
+            result.add(child);
+            appendChildren(child, children, result);
+        }
+    }
+
+    @Nullable
+    protected String firstExecutionId(@Nullable ActivityInstanceTreeItem item) {
+        if (item == null || item.getExecutionIds() == null || item.getExecutionIds().isEmpty()) {
+            return null;
+        }
+        return textFilter(item.getExecutionIds().getFirst());
+    }
+
+    @Nullable
+    protected String firstProcessDefinitionId(List<FlowableHistoricActivityInstance> rows) {
+        for (FlowableHistoricActivityInstance row : rows) {
+            if (row != null && StringUtils.isNotBlank(row.getProcessDefinitionId())) {
+                return row.getProcessDefinitionId();
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    protected FlowableHistoricProcessInstance loadHistoricProcessInstance(FlowableProcessApiClient client,
+                                                                         String processInstanceId) {
+        try {
+            ResponseEntity<FlowableHistoricProcessInstance> response =
+                    client.getHistoricProcessInstance(processInstanceId);
+            if (response == null || response.getStatusCode() == null
+                    || !response.getStatusCode().is2xxSuccessful()) {
+                log.warn("Unable to load historic process instance '{}' for activity tree root label, status code: {}",
+                        processInstanceId, response != null ? response.getStatusCode() : null);
+                return null;
+            }
+            return response.getBody();
+        } catch (Exception e) {
+            log.warn("Unable to load historic process instance '{}' for activity tree root label: {}",
+                    processInstanceId, e.getMessage());
+            return null;
+        }
+    }
+
+    @Nullable
+    protected String resolveRootLabel(@Nullable FlowableHistoricProcessInstance historicProcessInstance,
+                                      @Nullable String fallbackProcessDefinitionId) {
+        if (historicProcessInstance != null) {
+            if (StringUtils.isNotBlank(historicProcessInstance.getName())) {
+                return historicProcessInstance.getName();
+            }
+            if (StringUtils.isNotBlank(historicProcessInstance.getBusinessKey())) {
+                return historicProcessInstance.getBusinessKey();
+            }
+            if (StringUtils.isNotBlank(historicProcessInstance.getProcessDefinitionName())) {
+                return historicProcessInstance.getProcessDefinitionName();
+            }
+            String processDefinitionId = StringUtils.isNotBlank(historicProcessInstance.getProcessDefinitionId())
+                    ? historicProcessInstance.getProcessDefinitionId()
+                    : fallbackProcessDefinitionId;
+            String definitionKey = definitionKeyFromId(processDefinitionId);
+            if (definitionKey != null) {
+                return definitionKey;
+            }
+            if (StringUtils.isNotBlank(processDefinitionId)) {
+                return processDefinitionId;
+            }
+        }
+        return StringUtils.isNotBlank(fallbackProcessDefinitionId) ? fallbackProcessDefinitionId : null;
+    }
+
+    @Nullable
+    protected String definitionKeyFromId(@Nullable String definitionId) {
+        if (StringUtils.isBlank(definitionId)) {
+            return null;
+        }
+        String[] parts = definitionId.split(":", -1);
+        if (parts.length < 3) {
+            return null;
+        }
+        int versionPartIndex = parts.length - 2;
+        try {
+            Integer.parseInt(parts[versionPartIndex]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        String key = String.join(":", Arrays.copyOf(parts, versionPartIndex));
+        return key.isEmpty() ? null : key;
+    }
+
     protected FlowableProcessApiClient createClient() {
         BpmEngine engine = engineService.getSelectedEngine();
         if (engine == null) {
@@ -343,6 +583,12 @@ public class FlowableActivityServiceImpl implements ActivityService {
     }
 
     protected void applyTenant(FlowableActivityInstanceQueryRequest request, @Nullable String tenantId) {
+        if (tenantId != null) {
+            request.setTenantId(tenantId);
+        }
+    }
+
+    protected void applyTenant(FlowableExecutionQueryRequest request, @Nullable String tenantId) {
         if (tenantId != null) {
             request.setTenantId(tenantId);
         }
@@ -393,6 +639,56 @@ public class FlowableActivityServiceImpl implements ActivityService {
             body.setData(List.of());
         }
         return body;
+    }
+
+    @Nullable
+    protected FlowableDataResponse<FlowableExecution> loadExecutionPage(
+            FlowableProcessApiClient client,
+            FlowableExecutionQueryRequest request,
+            FlowableQueries.FlowableListQuery page) {
+        ResponseEntity<FlowableDataResponse<FlowableExecution>> response =
+                client.queryExecutions(request, page.start(), page.size(), page.sort(), page.order());
+        if (response == null || response.getStatusCode() == null || !response.getStatusCode().is2xxSuccessful()) {
+            log.error("Error on executions loading, query: {}, status code: {}", request,
+                    response != null ? response.getStatusCode() : null);
+            return null;
+        }
+        FlowableDataResponse<FlowableExecution> body = response.getBody();
+        if (body == null) {
+            log.error("Error on executions loading, query: {}: response body is empty", request);
+            return null;
+        }
+        if (body.getData() == null) {
+            body.setData(List.of());
+        }
+        return body;
+    }
+
+    @Nullable
+    protected List<FlowableExecution> loadAllExecutionPages(
+            FlowableProcessApiClient client,
+            FlowableExecutionQueryRequest request) {
+        List<FlowableExecution> result = new ArrayList<>();
+        int start = 0;
+        long scanned = 0;
+        while (true) {
+            FlowableQueries.FlowableListQuery page = FlowableQueries.list(start, UNPAGED_PAGE_SIZE);
+            FlowableDataResponse<FlowableExecution> response = loadExecutionPage(client, request, page);
+            if (response == null) {
+                return null;
+            }
+            List<FlowableExecution> data = response.getData();
+            for (FlowableExecution row : data) {
+                if (row != null) {
+                    result.add(row);
+                }
+            }
+            scanned += data.size();
+            if (data.isEmpty() || scanned >= response.getTotal() || data.size() < UNPAGED_PAGE_SIZE) {
+                return result;
+            }
+            start += data.size();
+        }
     }
 
     @Nullable
