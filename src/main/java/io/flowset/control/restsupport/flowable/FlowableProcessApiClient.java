@@ -96,4 +96,19 @@ public interface FlowableProcessApiClient {
             @RequestParam(value = "size", required = false) Integer size,
             @RequestParam(value = "sort", required = false) String sort,
             @RequestParam(value = "order", required = false) String order);
+
+    /**
+     * One page of historic process instances. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/historic-process-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableHistoricProcessInstance>> queryHistoricProcessInstances(
+            @RequestBody FlowableHistoricProcessInstanceQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    @GetMapping(value = "/history/historic-process-instances/{processInstanceId}", produces = "application/json")
+    ResponseEntity<FlowableHistoricProcessInstance> getHistoricProcessInstance(
+            @PathVariable("processInstanceId") String processInstanceId);
 }

@@ -5,21 +5,28 @@
 
 package io.flowset.control.service.processinstance.impl;
 
+import feign.FeignException;
 import feign.utils.ExceptionUtils;
 import io.flowset.control.entity.batch.BatchData;
 import io.flowset.control.entity.engine.BpmEngine;
 import io.flowset.control.entity.filter.ProcessInstanceFilter;
 import io.flowset.control.entity.processinstance.ProcessInstanceData;
+import io.flowset.control.entity.processinstance.ProcessInstanceState;
 import io.flowset.control.entity.processinstance.RuntimeProcessInstanceData;
 import io.flowset.control.entity.variable.VariableInstanceData;
 import io.flowset.control.exception.EngineConnectionFailedException;
 import io.flowset.control.exception.EngineNotSelectedException;
+import io.flowset.control.exception.RemoteProcessEngineException;
 import io.flowset.control.mapper.FlowableProcessInstanceMapper;
 import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
+import io.flowset.control.restsupport.flowable.FlowableDateFormats;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
+import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstanceQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
+import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstance;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstanceQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
@@ -38,19 +45,26 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
- * Flowable process-instance adapter. Runtime reads use the query endpoint; Flowable has no incidents resource and
- * resolves no tenant for an empty tenant id. History and write operations are implemented in later phases.
+ * Flowable process-instance adapter. Runtime reads use the runtime query endpoint, historic reads use the historic
+ * query/detail endpoints. Flowable has no incidents resource and resolves no tenant for an empty tenant id. Write
+ * operations are implemented in phase 4.
  */
 @EngineServiceDelegate
 @Service("control_FlowableProcessInstanceService")
@@ -58,6 +72,7 @@ import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 public class FlowableProcessInstanceServiceImpl implements ProcessInstanceService {
 
     protected static final int UNPAGED_PAGE_SIZE = 500;
+    protected static final int SUSPENDED_LOOKUP_CHUNK_SIZE = 500;
     protected static final String PHASE_4_WRITE_MESSAGE =
             "Flowable process instance write operations are implemented in phase 4";
     protected static final Map<String, String> RUNTIME_SORT_PROPERTIES = Map.of(
@@ -67,6 +82,15 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
             "processDefinitionKey", "processDefinitionKey",
             "businessKey", "businessKey",
             "startTime", "startTime",
+            "tenantId", "tenantId");
+    protected static final Map<String, String> HISTORY_SORT_PROPERTIES = Map.of(
+            "id", "processInstanceId",
+            "instanceId", "processInstanceId",
+            "processDefinitionId", "processDefinitionId",
+            "businessKey", "businessKey",
+            "startTime", "startTime",
+            "endTime", "endTime",
+            "duration", "duration",
             "tenantId", "tenantId");
 
     protected final EngineService engineService;
@@ -92,7 +116,61 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
 
     @Override
     public List<ProcessInstanceData> findAllHistoricInstances(ProcessInstanceLoadContext loadContext) {
-        return List.of();
+        try {
+            ProcessInstanceFilter filter = loadContext.getFilter();
+            if (isWithIncidentsFilter(filter)) {
+                log.warn("Flowable does not support process instance incidents; returning no historic process instances");
+                return List.of();
+            }
+
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableHistoricProcessInstanceQueryRequest request = buildHistoricQueryRequest(filter, tenantId);
+            FlowableProcessApiClient client = createClient();
+
+            List<FlowableHistoricProcessInstance> rows;
+            if (isSuspendedStateFilter(filter)) {
+                rows = loadAllHistoricPages(client, request, null);
+                // One chunked runtime lookup per call over all running rows; reused for both filtering and mapping.
+                Set<String> suspendedIds = loadRunningSuspendedIds(client, rows, tenantId);
+                rows = filterEmulatedState(rows, filter, suspendedIds);
+                rows = applyHistoricSorting(rows, loadContext.getSort());
+                rows = applyHistoricPaging(rows, loadContext.getFirstResult(), loadContext.getMaxResults());
+                return mapHistoricRows(rows, suspendedIds);
+            }
+
+            if (isDefinitionKeySort(loadContext.getSort())) {
+                rows = loadAllHistoricPages(client, request, null);
+                // One chunked runtime lookup per call over all running rows; reused for both filtering and mapping.
+                Set<String> suspendedIds = loadRunningSuspendedIds(client, rows, tenantId);
+                rows = applyHistoricSorting(rows, loadContext.getSort());
+                rows = applyHistoricPaging(rows, loadContext.getFirstResult(), loadContext.getMaxResults());
+                return mapHistoricRows(rows, suspendedIds);
+            }
+
+            if (loadContext.getFirstResult() != null && loadContext.getMaxResults() != null) {
+                FlowableQueries.FlowableListQuery page = FlowableQueries.list(
+                        loadContext.getFirstResult(), loadContext.getMaxResults(), loadContext.getSort(),
+                        HISTORY_SORT_PROPERTIES);
+                FlowableDataResponse<FlowableHistoricProcessInstance> response = loadHistoricPage(client, request, page);
+                rows = response.getData();
+            } else {
+                rows = loadAllHistoricPages(client, request, loadContext.getSort());
+            }
+            // One chunked runtime lookup per call over running rows, reused to populate suspended flags.
+            Set<String> suspendedIds = loadRunningSuspendedIds(client, rows, tenantId);
+            return mapHistoricRows(rows, suspendedIds);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic process instances because BPM engine not selected");
+                return List.of();
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic process instances because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -135,7 +213,39 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
 
     @Override
     public long getHistoricInstancesCount(ProcessInstanceFilter filter) {
-        return 0;
+        try {
+            if (isWithIncidentsFilter(filter)) {
+                log.warn("Flowable does not support process instance incidents; returning zero historic process instances count");
+                return 0;
+            }
+
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableHistoricProcessInstanceQueryRequest request = buildHistoricQueryRequest(filter, tenantId);
+            FlowableProcessApiClient client = createClient();
+
+            if (isSuspendedStateFilter(filter)) {
+                List<FlowableHistoricProcessInstance> rows = loadAllHistoricPages(client, request, null);
+                // One chunked runtime lookup per call over all running rows; reused for state filtering.
+                Set<String> suspendedIds = loadRunningSuspendedIds(client, rows, tenantId);
+                return filterEmulatedState(rows, filter, suspendedIds).size();
+            }
+
+            FlowableDataResponse<FlowableHistoricProcessInstance> response = loadHistoricPage(
+                    client, request, FlowableQueries.list(0, 1));
+            return response.getTotal();
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic process instances count because BPM engine not selected");
+                return 0;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic process instances count because of connection error: {}",
+                        e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -170,7 +280,59 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
     @Nullable
     @Override
     public ProcessInstanceData getProcessInstanceById(String processInstanceId) {
-        return null;
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+            ResponseEntity<FlowableHistoricProcessInstance> response =
+                    client.getHistoricProcessInstance(processInstanceId);
+            if (response == null || response.getStatusCode() == null
+                    || !response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                log.warn("Unable to load historic process instance by id '{}' because it was not returned",
+                        processInstanceId);
+                return null;
+            }
+
+            FlowableHistoricProcessInstance row = response.getBody();
+            if (tenantId != null && !tenantsEqual(tenantId, row.getTenantId())) {
+                log.warn("Historic process instance by id '{}' belongs to another tenant", processInstanceId);
+                return null;
+            }
+
+            boolean suspended = false;
+            if (isRunning(row)) {
+                String instanceId = row.getId() != null ? row.getId() : processInstanceId;
+                FlowableProcessInstanceQueryRequest suspendedRequest = new FlowableProcessInstanceQueryRequest();
+                suspendedRequest.setProcessInstanceId(instanceId);
+                suspendedRequest.setSuspended(true);
+                applyTenant(suspendedRequest, tenantId);
+                FlowableDataResponse<FlowableProcessInstance> suspendedResponse = loadRuntimePage(
+                        client, suspendedRequest, FlowableQueries.list(0, 1));
+                suspended = suspendedResponse.getData().stream()
+                        .filter(Objects::nonNull)
+                        .anyMatch(instance -> Objects.equals(instance.getId(), instanceId));
+            }
+
+            ProcessInstanceData data = processInstanceMapper.toProcessInstanceData(row, suspended);
+            fillDefinitionKeyAndVersion(client, data);
+            return data;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load process instance by id '{}' because BPM engine not selected",
+                        processInstanceId);
+                return null;
+            }
+            if (isNotFound(e)) {
+                log.warn("Process instance by id '{}' not found: {}", processInstanceId, e.getMessage());
+                return null;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load process instance by id '{}' because of connection error: {}",
+                        processInstanceId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -325,8 +487,78 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
         return request;
     }
 
+    protected FlowableHistoricProcessInstanceQueryRequest buildHistoricQueryRequest(
+            @Nullable ProcessInstanceFilter filter, @Nullable String tenantId) {
+        FlowableHistoricProcessInstanceQueryRequest request = new FlowableHistoricProcessInstanceQueryRequest();
+        if (filter != null) {
+            request.setProcessInstanceId(textFilter(filter.getProcessInstanceId()));
+            List<String> processInstanceIds = toDistinctList(filter.getProcessInstanceIds());
+            if (CollectionUtils.isNotEmpty(processInstanceIds)) {
+                request.setProcessInstanceIds(processInstanceIds);
+            }
+            request.setProcessDefinitionId(textFilter(filter.getProcessDefinitionId()));
+            request.setProcessDefinitionKey(textFilter(filter.getProcessDefinitionKey()));
+            request.setProcessBusinessKeyLike(likeFilter(filter.getBusinessKeyLike()));
+
+            if (filter.getState() == ProcessInstanceState.COMPLETED) {
+                request.setFinished(Boolean.TRUE);
+            } else if (isSuspendedStateFilter(filter)
+                    || Boolean.TRUE.equals(filter.getUnfinished())) {
+                request.setFinished(Boolean.FALSE);
+            }
+
+            Set<String> activeActivityIds = toLinkedSet(filter.getActiveActivityIdIn());
+            if (CollectionUtils.isNotEmpty(activeActivityIds)) {
+                request.setActiveActivityIds(activeActivityIds);
+            }
+            request.setStartedAfter(toIsoDate(filter.getStartTimeAfter()));
+            request.setStartedBefore(toIsoDate(filter.getStartTimeBefore()));
+            request.setFinishedAfter(toIsoDate(filter.getEndTimeAfter()));
+            request.setFinishedBefore(toIsoDate(filter.getEndTimeBefore()));
+        }
+        applyHistoricTenant(request, tenantId);
+        return request;
+    }
+
     protected boolean isWithIncidentsFilter(@Nullable ProcessInstanceFilter filter) {
         return filter != null && Boolean.TRUE.equals(filter.getWithIncidents());
+    }
+
+    protected boolean isSuspendedStateFilter(@Nullable ProcessInstanceFilter filter) {
+        if (filter == null) {
+            return false;
+        }
+        ProcessInstanceState state = filter.getState();
+        return state == ProcessInstanceState.ACTIVE || state == ProcessInstanceState.SUSPENDED;
+    }
+
+    protected boolean isRunning(@Nullable FlowableHistoricProcessInstance row) {
+        if (row == null) {
+            return false;
+        }
+        if (StringUtils.equalsIgnoreCase("running", row.getState())) {
+            return true;
+        }
+        if (StringUtils.isBlank(row.getState())) {
+            return StringUtils.isBlank(row.getEndTime());
+        }
+        return false;
+    }
+
+    protected boolean isDefinitionKeySort(@Nullable Sort sort) {
+        if (sort == null) {
+            return false;
+        }
+        for (Sort.Order order : sort.getOrders()) {
+            String property = order.getProperty();
+            if ("processDefinitionKey".equals(property)) {
+                return true;
+            }
+            if (HISTORY_SORT_PROPERTIES.containsKey(property)) {
+                return false;
+            }
+        }
+        return false;
     }
 
     protected FlowableDataResponse<FlowableProcessInstance> loadRuntimePage(
@@ -336,6 +568,22 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
         ResponseEntity<FlowableDataResponse<FlowableProcessInstance>> response = client.queryProcessInstances(
                 request, page.start(), page.size(), page.sort(), page.order());
         FlowableDataResponse<FlowableProcessInstance> body = response != null ? response.getBody() : null;
+        if (body == null) {
+            body = new FlowableDataResponse<>();
+        }
+        if (body.getData() == null) {
+            body.setData(List.of());
+        }
+        return body;
+    }
+
+    protected FlowableDataResponse<FlowableHistoricProcessInstance> loadHistoricPage(
+            FlowableProcessApiClient client,
+            FlowableHistoricProcessInstanceQueryRequest request,
+            FlowableQueries.FlowableListQuery page) {
+        ResponseEntity<FlowableDataResponse<FlowableHistoricProcessInstance>> response =
+                client.queryHistoricProcessInstances(request, page.start(), page.size(), page.sort(), page.order());
+        FlowableDataResponse<FlowableHistoricProcessInstance> body = response != null ? response.getBody() : null;
         if (body == null) {
             body = new FlowableDataResponse<>();
         }
@@ -364,6 +612,238 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
         }
     }
 
+    protected List<FlowableHistoricProcessInstance> loadAllHistoricPages(
+            FlowableProcessApiClient client,
+            FlowableHistoricProcessInstanceQueryRequest request,
+            @Nullable Sort sort) {
+        List<FlowableHistoricProcessInstance> result = new ArrayList<>();
+        int start = 0;
+        while (true) {
+            FlowableQueries.FlowableListQuery page = FlowableQueries.list(
+                    start, UNPAGED_PAGE_SIZE, sort, HISTORY_SORT_PROPERTIES);
+            FlowableDataResponse<FlowableHistoricProcessInstance> response = loadHistoricPage(client, request, page);
+            List<FlowableHistoricProcessInstance> data = response.getData();
+            result.addAll(data);
+
+            if (data.isEmpty() || result.size() >= response.getTotal() || data.size() < UNPAGED_PAGE_SIZE) {
+                return result;
+            }
+            start += data.size();
+        }
+    }
+
+    /**
+     * Resolves runtime suspended ids for the given instance ids in chunks of at most
+     * {@link #SUSPENDED_LOOKUP_CHUNK_SIZE}. Callers invoke this once per service call and reuse the result both for
+     * state emulation and for populating suspended flags.
+     */
+    protected Set<String> loadSuspendedInstanceIds(FlowableProcessApiClient client,
+                                                   Collection<String> ids,
+                                                   @Nullable String tenantId) {
+        if (CollectionUtils.isEmpty(ids)) {
+            return Set.of();
+        }
+        List<String> uniqueIds = ids.stream()
+                .filter(StringUtils::isNotBlank)
+                .distinct()
+                .toList();
+        if (uniqueIds.isEmpty()) {
+            return Set.of();
+        }
+
+        Set<String> result = new LinkedHashSet<>();
+        for (int fromIndex = 0; fromIndex < uniqueIds.size(); fromIndex += SUSPENDED_LOOKUP_CHUNK_SIZE) {
+            int toIndex = Math.min(fromIndex + SUSPENDED_LOOKUP_CHUNK_SIZE, uniqueIds.size());
+            List<String> chunk = uniqueIds.subList(fromIndex, toIndex);
+
+            FlowableProcessInstanceQueryRequest request = new FlowableProcessInstanceQueryRequest();
+            request.setProcessInstanceIds(new LinkedHashSet<>(chunk));
+            request.setSuspended(true);
+            applyTenant(request, tenantId);
+
+            FlowableDataResponse<FlowableProcessInstance> response = loadRuntimePage(
+                    client, request, FlowableQueries.list(0, chunk.size()));
+            for (FlowableProcessInstance instance : response.getData()) {
+                if (instance != null && instance.getId() != null) {
+                    result.add(instance.getId());
+                }
+            }
+        }
+        return result;
+    }
+
+    protected Set<String> loadRunningSuspendedIds(FlowableProcessApiClient client,
+                                                  @Nullable Collection<FlowableHistoricProcessInstance> rows,
+                                                  @Nullable String tenantId) {
+        if (CollectionUtils.isEmpty(rows)) {
+            return Set.of();
+        }
+        List<String> runningIds = rows.stream()
+                .filter(Objects::nonNull)
+                .filter(this::isRunning)
+                .map(FlowableHistoricProcessInstance::getId)
+                .filter(StringUtils::isNotBlank)
+                .toList();
+        return loadSuspendedInstanceIds(client, runningIds, tenantId);
+    }
+
+    protected List<FlowableHistoricProcessInstance> filterEmulatedState(
+            List<FlowableHistoricProcessInstance> rows,
+            @Nullable ProcessInstanceFilter filter,
+            Set<String> suspendedIds) {
+        if (rows == null || rows.isEmpty() || filter == null) {
+            return rows == null ? List.of() : rows;
+        }
+        ProcessInstanceState state = filter.getState();
+        if (state == ProcessInstanceState.SUSPENDED) {
+            return rows.stream()
+                    .filter(row -> isSuspendedRow(row, suspendedIds))
+                    .toList();
+        }
+        if (state == ProcessInstanceState.ACTIVE) {
+            return rows.stream()
+                    .filter(row -> isRunning(row) && !isSuspendedRow(row, suspendedIds))
+                    .toList();
+        }
+        return rows;
+    }
+
+    protected boolean isSuspendedRow(@Nullable FlowableHistoricProcessInstance row, Set<String> suspendedIds) {
+        return row != null && row.getId() != null && isRunning(row) && suspendedIds.contains(row.getId());
+    }
+
+    protected List<ProcessInstanceData> mapHistoricRows(
+            @Nullable List<FlowableHistoricProcessInstance> rows,
+            Set<String> suspendedIds) {
+        if (rows == null) {
+            return List.of();
+        }
+        return rows.stream()
+                .filter(Objects::nonNull)
+                .map(row -> {
+                    boolean suspended = isSuspendedRow(row, suspendedIds);
+                    return processInstanceMapper.toProcessInstanceData(row, suspended);
+                })
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    protected List<FlowableHistoricProcessInstance> applyHistoricSorting(
+            List<FlowableHistoricProcessInstance> rows,
+            @Nullable Sort sort) {
+        if (rows == null || rows.isEmpty()) {
+            return rows == null ? List.of() : rows;
+        }
+
+        Sort.Order definitionKeyOrder = firstRecognizedDefinitionKeyOrder(sort);
+        if (definitionKeyOrder != null) {
+            boolean descending = definitionKeyOrder.getDirection() == Sort.Direction.DESC;
+            // Null keys sort last in both directions; id ascending is the tie-breaker regardless of direction.
+            Comparator<FlowableHistoricProcessInstance> keyComparator = Comparator.comparing(
+                    row -> definitionKeyFromId(row.getProcessDefinitionId()),
+                    Comparator.nullsLast(descending
+                            ? Comparator.<String>reverseOrder()
+                            : Comparator.<String>naturalOrder()));
+            Comparator<FlowableHistoricProcessInstance> comparator = keyComparator
+                    .thenComparing(row -> row.getId(), Comparator.nullsLast(Comparator.naturalOrder()));
+            return rows.stream()
+                    .filter(Objects::nonNull)
+                    .sorted(comparator)
+                    .toList();
+        }
+
+        FlowableQueries.FlowableListQuery query = FlowableQueries.list(0, 1, sort, HISTORY_SORT_PROPERTIES);
+        Comparator<FlowableHistoricProcessInstance> primary = historicComparator(query.sort());
+        if (FlowableQueries.ORDER_DESC.equals(query.order())) {
+            primary = primary.reversed();
+        }
+        Comparator<FlowableHistoricProcessInstance> comparator = primary
+                .thenComparing(row -> row.getId(), Comparator.nullsLast(Comparator.naturalOrder()));
+        return rows.stream()
+                .filter(Objects::nonNull)
+                .sorted(comparator)
+                .toList();
+    }
+
+    protected Sort.Order firstRecognizedDefinitionKeyOrder(@Nullable Sort sort) {
+        if (sort == null) {
+            return null;
+        }
+        for (Sort.Order order : sort.getOrders()) {
+            String property = order.getProperty();
+            if ("processDefinitionKey".equals(property)) {
+                return order;
+            }
+            if (HISTORY_SORT_PROPERTIES.containsKey(property)) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    protected Comparator<FlowableHistoricProcessInstance> historicComparator(@Nullable String sortField) {
+        return switch (sortField != null ? sortField : "processInstanceId") {
+            case "processDefinitionId" -> historicComparator(FlowableHistoricProcessInstance::getProcessDefinitionId);
+            case "businessKey" -> historicComparator(FlowableHistoricProcessInstance::getBusinessKey);
+            case "startTime" -> historicComparator(row -> parseDateTime(row.getStartTime()));
+            case "endTime" -> historicComparator(row -> parseDateTime(row.getEndTime()));
+            case "duration" -> historicComparator(FlowableHistoricProcessInstance::getDurationInMillis);
+            case "tenantId" -> historicComparator(FlowableHistoricProcessInstance::getTenantId);
+            default -> historicComparator(FlowableHistoricProcessInstance::getId);
+        };
+    }
+
+    protected <T extends Comparable<? super T>> Comparator<FlowableHistoricProcessInstance> historicComparator(
+            Function<FlowableHistoricProcessInstance, T> extractor) {
+        return Comparator.comparing(extractor, Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    protected List<FlowableHistoricProcessInstance> applyHistoricPaging(
+            List<FlowableHistoricProcessInstance> rows,
+            @Nullable Integer firstResult,
+            @Nullable Integer maxResults) {
+        if (firstResult == null || maxResults == null) {
+            return rows;
+        }
+        FlowableQueries.list(firstResult, maxResults);
+
+        int fromIndex = Math.min(firstResult, rows.size());
+        long requestedEnd = (long) firstResult + maxResults;
+        int toIndex = (int) Math.min(requestedEnd, rows.size());
+        return rows.subList(fromIndex, toIndex);
+    }
+
+    protected void fillDefinitionKeyAndVersion(FlowableProcessApiClient client,
+                                               @Nullable ProcessInstanceData data) {
+        if (data == null) {
+            return;
+        }
+        String definitionId = data.getProcessDefinitionId();
+        if (StringUtils.isBlank(definitionId) || definitionKeyFromId(definitionId) != null) {
+            return;
+        }
+        if (data.getProcessDefinitionKey() != null && data.getProcessDefinitionVersion() != null) {
+            return;
+        }
+        try {
+            ResponseEntity<FlowableProcessDefinition> response = client.getProcessDefinition(definitionId);
+            FlowableProcessDefinition definition = response != null ? response.getBody() : null;
+            if (response == null || response.getStatusCode() == null
+                    || !response.getStatusCode().is2xxSuccessful() || definition == null) {
+                return;
+            }
+            if (data.getProcessDefinitionKey() == null) {
+                data.setProcessDefinitionKey(definition.getKey());
+            }
+            if (data.getProcessDefinitionVersion() == null) {
+                data.setProcessDefinitionVersion(definition.getVersion());
+            }
+        } catch (Exception e) {
+            log.warn("Unable to load process definition '{}' for historic process instance key/version: {}",
+                    definitionId, e.getMessage());
+        }
+    }
+
     protected long loadTotalOrMinusOne(FlowableProcessApiClient client,
                                        FlowableProcessInstanceQueryRequest request) {
         ResponseEntity<FlowableDataResponse<FlowableProcessInstance>> response = client.queryProcessInstances(
@@ -380,6 +860,17 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
         }
     }
 
+    protected void applyHistoricTenant(FlowableHistoricProcessInstanceQueryRequest request,
+                                       @Nullable String tenantId) {
+        if (tenantId != null) {
+            request.setTenantId(tenantId);
+        }
+    }
+
+    protected boolean tenantsEqual(@Nullable String first, @Nullable String second) {
+        return Objects.equals(first != null ? first : "", second != null ? second : "");
+    }
+
     protected List<RuntimeProcessInstanceData> mapRuntimeInstances(
             @Nullable Collection<FlowableProcessInstance> instances) {
         if (instances == null) {
@@ -389,6 +880,63 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
                 .filter(Objects::nonNull)
                 .map(processInstanceMapper::toRuntimeProcessInstanceData)
                 .toList();
+    }
+
+    @Nullable
+    protected String toIsoDate(@Nullable OffsetDateTime value) {
+        return value != null ? value.toInstant().toString() : null;
+    }
+
+    @Nullable
+    protected String definitionKeyFromId(@Nullable String definitionId) {
+        if (StringUtils.isBlank(definitionId)) {
+            return null;
+        }
+        String[] parts = definitionId.split(":", -1);
+        if (parts.length < 3) {
+            return null;
+        }
+        int versionPartIndex = parts.length - 2;
+        try {
+            Integer.parseInt(parts[versionPartIndex]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        String key = String.join(":", Arrays.copyOf(parts, versionPartIndex));
+        return key.isEmpty() ? null : key;
+    }
+
+    @Nullable
+    protected OffsetDateTime parseDateTime(@Nullable String value) {
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(value, FlowableDateFormats.OFFSET_DATE_TIME)
+                    .withOffsetSameInstant(ZoneOffset.UTC);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
+    }
+
+    protected boolean isNotFound(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof FeignException feignException && feignException.status() == 404) {
+                return true;
+            }
+            if (current instanceof RemoteProcessEngineException remoteException
+                    && (StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Not found")
+                    || StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), "Could not find"))) {
+                return true;
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return false;
     }
 
     @Nullable
@@ -412,6 +960,18 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
                 result.add(value);
             }
         }
+        return result.isEmpty() ? null : result;
+    }
+
+    @Nullable
+    protected List<String> toDistinctList(@Nullable Collection<String> values) {
+        if (CollectionUtils.isEmpty(values)) {
+            return null;
+        }
+        List<String> result = values.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
         return result.isEmpty() ? null : result;
     }
 }

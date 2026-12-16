@@ -560,15 +560,6 @@ class FlowableProcessInstanceServiceImplTest {
         verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
     }
 
-    @Test
-    @DisplayName("Temporary history stubs return empty, zero and null without HTTP")
-    void givenTemporaryHistoryStubs_whenInvoked_thenEmptyZeroNull() {
-        assertThat(service.findAllHistoricInstances(new ProcessInstanceLoadContext())).isEmpty();
-        assertThat(service.getHistoricInstancesCount(new ProcessInstanceFilter())).isZero();
-        assertThat(service.getProcessInstanceById("pi-1")).isNull();
-        verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
-    }
-
     private static FlowableDataResponse<FlowableProcessInstance> page(List<FlowableProcessInstance> instances,
                                                                        long total) {
         FlowableDataResponse<FlowableProcessInstance> response = new FlowableDataResponse<>();
