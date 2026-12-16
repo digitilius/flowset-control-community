@@ -5,6 +5,7 @@
 
 package io.flowset.control.mapper;
 
+import io.flowset.control.entity.variable.HistoricVariableInstanceData;
 import io.flowset.control.entity.variable.VariableInstanceData;
 import io.flowset.control.restsupport.flowable.FlowableDateFormats;
 import io.flowset.control.restsupport.flowable.FlowableRestVariable;
@@ -29,8 +30,9 @@ import java.util.Objects;
 /**
  * Maps Flowable variable instance responses to UI entities.
  * <p>
- * The entity {@code id} is the composite id from {@link FlowableVariableIdCodec}; {@code variableInstanceId} keeps the
- * real Flowable variable instance id used by the binary data endpoint.
+ * The runtime entity {@code id} is the composite id from {@link FlowableVariableIdCodec}; {@code variableInstanceId}
+ * keeps the real Flowable variable instance id used by the binary data endpoint. The historic entity {@code id} and
+ * {@code historicVariableInstanceId} both hold the composite id so detail loading and reload are targeted lookups.
  * <p>
  * Values are normalized for the runtime editor: numeric types become the matching Java numbers, {@code date} becomes
  * {@link Date}, {@code instant}/{@code localDate}/{@code localDateTime} stay strings, {@code json} values become
@@ -71,8 +73,38 @@ public abstract class FlowableVariableMapper {
     @Mapping(target = "local", expression = "java(isLocal(source))")
     public abstract VariableInstanceData toVariableInstanceData(FlowableVariableInstanceResponse source);
 
+    @Mapping(target = "id", expression = "java(compositeId(source))")
+    @Mapping(target = "historicVariableInstanceId", expression = "java(compositeId(source))")
+    @Mapping(target = "valueInfo", ignore = true)
+    @Mapping(target = "name", expression = "java(variableName(source))")
+    @Mapping(target = "type", expression = "java(variableType(source))")
+    @Mapping(target = "value", expression = "java(variableValue(source))")
+    @Mapping(target = "processInstanceId", expression = "java(source.getProcessInstanceId())")
+    @Mapping(target = "taskId", expression = "java(source.getTaskId())")
+    @Mapping(target = "executionId", expression = "java(source.getExecutionId())")
+    // Flowable historic variable responses have no createTime; leave it empty (null).
+    @Mapping(target = "createTime", ignore = true)
+    @Mapping(target = "processDefinitionKey", ignore = true)
+    @Mapping(target = "processDefinitionId", ignore = true)
+    @Mapping(target = "activityInstanceId", ignore = true)
+    @Mapping(target = "caseDefinitionKey", ignore = true)
+    @Mapping(target = "caseDefinitionId", ignore = true)
+    @Mapping(target = "caseInstanceId", ignore = true)
+    @Mapping(target = "caseExecutionId", ignore = true)
+    @Mapping(target = "tenantId", ignore = true)
+    @Mapping(target = "errorMessage", ignore = true)
+    @Mapping(target = "state", ignore = true)
+    @Mapping(target = "removalTime", ignore = true)
+    @Mapping(target = "rootProcessInstanceId", ignore = true)
+    public abstract HistoricVariableInstanceData toHistoricVariableInstanceData(
+            FlowableVariableInstanceResponse source);
+
     protected VariableInstanceData targetClassFactory() {
         return metadata.create(VariableInstanceData.class);
+    }
+
+    protected HistoricVariableInstanceData historicTargetClassFactory() {
+        return metadata.create(HistoricVariableInstanceData.class);
     }
 
     @Nullable

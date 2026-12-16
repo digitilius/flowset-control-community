@@ -57,8 +57,8 @@ import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
  * Read-only Flowable variable adapter. Runtime reads use the variable instance query endpoint and the binary data
- * endpoint; historic reads are temporary stubs until the historic part of the adapter. Write operations are
- * implemented in phase 4.
+ * endpoint; historic reads use the historic variable instance query endpoint. Write operations are implemented in
+ * phase 4.
  * <p>
  * Flowable variable queries have no tenant filter, so the current user tenant is enforced through the process-instance
  * tenant: directly when a process instance filter is present, otherwise by loading, filtering and paging client-side.
@@ -304,18 +304,176 @@ public class FlowableVariableServiceImpl implements VariableService {
 
     @Override
     public List<HistoricVariableInstanceData> findHistoricVariables(VariableLoadContext loadContext) {
-        return List.of();
+        try {
+            VariableFilter filter = loadContext != null ? loadContext.getFilter() : null;
+            Sort sort = loadContext != null ? loadContext.getSort() : null;
+            Integer firstResult = loadContext != null ? loadContext.getFirstResult() : null;
+            Integer maxResults = loadContext != null ? loadContext.getMaxResults() : null;
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+
+            String processInstanceFilter = filter != null ? textFilter(filter.getProcessInstanceId()) : null;
+            if (tenantId != null && processInstanceFilter != null
+                    && !isProcessInstanceTenant(client, processInstanceFilter, tenantId, new HashMap<>())) {
+                log.warn("Process instance '{}' is not available for the current tenant", processInstanceFilter);
+                return List.of();
+            }
+
+            FlowableVariableQueryRequest request = buildQueryRequest(filter, client);
+            if (request == null) {
+                return List.of();
+            }
+
+            List<FlowableVariableInstanceResponse> rows;
+            if (tenantId != null && request.getProcessInstanceId() == null) {
+                rows = loadAllHistoricVariablePages(client, request, sort);
+                if (rows == null) {
+                    return List.of();
+                }
+                rows = filterByProcessInstanceTenant(client, rows, tenantId);
+                rows = applyClientSorting(rows, sort);
+                rows = applyClientPaging(rows, firstResult, maxResults);
+            } else if (firstResult != null && maxResults != null) {
+                FlowableQueries.FlowableListQuery page = FlowableQueries.list(
+                        firstResult, maxResults, sort, SORT_PROPERTIES);
+                FlowableDataResponse<FlowableVariableInstanceResponse> response =
+                        loadHistoricPage(client, request, page);
+                if (response == null) {
+                    return List.of();
+                }
+                rows = response.getData();
+            } else {
+                rows = loadAllHistoricVariablePages(client, request, sort);
+                if (rows == null) {
+                    return List.of();
+                }
+            }
+            return mapHistoricVariables(rows);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic variables because BPM engine not selected");
+                return List.of();
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic variables because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            if (isNotFound(e)) {
+                log.error("Unable to load historic variables because they were not found: {}", e.getMessage());
+                return List.of();
+            }
+            throw e;
+        }
     }
 
     @Override
     public long getHistoricVariablesCount(@Nullable VariableFilter filter) {
-        return 0;
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+
+            String processInstanceFilter = filter != null ? textFilter(filter.getProcessInstanceId()) : null;
+            if (tenantId != null && processInstanceFilter != null
+                    && !isProcessInstanceTenant(client, processInstanceFilter, tenantId, new HashMap<>())) {
+                log.warn("Process instance '{}' is not available for the current tenant", processInstanceFilter);
+                return 0;
+            }
+
+            FlowableVariableQueryRequest request = buildQueryRequest(filter, client);
+            if (request == null) {
+                return 0;
+            }
+
+            if (tenantId != null && request.getProcessInstanceId() == null) {
+                List<FlowableVariableInstanceResponse> rows = loadAllHistoricVariablePages(client, request, null);
+                if (rows == null) {
+                    return 0;
+                }
+                return filterByProcessInstanceTenant(client, rows, tenantId).size();
+            }
+
+            FlowableDataResponse<FlowableVariableInstanceResponse> response =
+                    loadHistoricPage(client, request, FlowableQueries.list(0, 1));
+            return response != null ? response.getTotal() : 0;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic variables count because BPM engine not selected");
+                return 0;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic variables count because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            if (isNotFound(e)) {
+                log.error("Unable to load historic variables count because they were not found: {}", e.getMessage());
+                return 0;
+            }
+            throw e;
+        }
     }
 
     @Nullable
     @Override
     public HistoricVariableInstanceData findHistoricVariableById(String variableInstanceId) {
-        return null;
+        boolean composite = FlowableVariableIdCodec.isComposite(variableInstanceId);
+        FlowableVariableIdCodec.FlowableVariableId decodedId = null;
+        if (composite) {
+            decodedId = FlowableVariableIdCodec.decode(variableInstanceId);
+            if (decodedId == null) {
+                log.warn("Unable to load historic variable because id '{}' is malformed", variableInstanceId);
+                return null;
+            }
+        }
+
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableProcessApiClient client = createClient();
+
+            FlowableVariableInstanceResponse matched;
+            if (composite) {
+                FlowableVariableQueryRequest request = buildTargetedQueryRequest(decodedId);
+                FlowableDataResponse<FlowableVariableInstanceResponse> response =
+                        loadHistoricPage(client, request, FlowableQueries.list(0, TARGETED_LOOKUP_SIZE));
+                if (response == null) {
+                    log.warn("Unable to load historic variable by id '{}' because no response was returned",
+                            variableInstanceId);
+                    return null;
+                }
+                matched = findMatchingRow(response.getData(), decodedId);
+            } else {
+                matched = findHistoricVariableByScanning(client, variableInstanceId);
+            }
+
+            if (matched == null) {
+                log.warn("Historic variable by id '{}' not found", variableInstanceId);
+                return null;
+            }
+            if (tenantId != null
+                    && !isProcessInstanceTenant(client, matched.getProcessInstanceId(), tenantId, new HashMap<>())) {
+                log.warn("Historic variable by id '{}' belongs to another tenant", variableInstanceId);
+                return null;
+            }
+            return variableMapper.toHistoricVariableInstanceData(matched);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to load historic variable by id '{}' because BPM engine not selected",
+                        variableInstanceId);
+                return null;
+            }
+            if (isNotFound(e)) {
+                log.warn("Historic variable by id '{}' not found: {}", variableInstanceId, e.getMessage());
+                return null;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to load historic variable by id '{}' because of connection error: {}",
+                        variableInstanceId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -457,6 +615,33 @@ public class FlowableVariableServiceImpl implements VariableService {
     }
 
     @Nullable
+    protected FlowableVariableInstanceResponse findHistoricVariableByScanning(FlowableProcessApiClient client,
+                                                                               String variableInstanceId) {
+        FlowableVariableQueryRequest request = new FlowableVariableQueryRequest();
+        int start = 0;
+        int scanned = 0;
+        while (true) {
+            FlowableQueries.FlowableListQuery page = FlowableQueries.list(start, UNPAGED_PAGE_SIZE);
+            FlowableDataResponse<FlowableVariableInstanceResponse> response =
+                    loadHistoricPage(client, request, page);
+            if (response == null) {
+                return null;
+            }
+            List<FlowableVariableInstanceResponse> data = response.getData();
+            for (FlowableVariableInstanceResponse row : data) {
+                if (row != null && Objects.equals(row.getId(), variableInstanceId)) {
+                    return row;
+                }
+            }
+            scanned += data.size();
+            if (data.isEmpty() || scanned >= response.getTotal() || data.size() < UNPAGED_PAGE_SIZE) {
+                return null;
+            }
+            start += data.size();
+        }
+    }
+
+    @Nullable
     protected FlowableVariableInstanceResponse findMatchingRow(
             @Nullable Collection<FlowableVariableInstanceResponse> rows,
             FlowableVariableIdCodec.FlowableVariableId decodedId) {
@@ -563,6 +748,54 @@ public class FlowableVariableServiceImpl implements VariableService {
     }
 
     @Nullable
+    protected FlowableDataResponse<FlowableVariableInstanceResponse> loadHistoricPage(
+            FlowableProcessApiClient client,
+            FlowableVariableQueryRequest request,
+            FlowableQueries.FlowableListQuery page) {
+        ResponseEntity<FlowableDataResponse<FlowableVariableInstanceResponse>> response =
+                client.queryHistoricVariableInstances(request, page.start(), page.size(), page.sort(), page.order());
+        if (response == null || response.getStatusCode() == null || !response.getStatusCode().is2xxSuccessful()) {
+            log.error("Error on historic variables loading, query: {}, status code: {}", request,
+                    response != null ? response.getStatusCode() : null);
+            return null;
+        }
+        FlowableDataResponse<FlowableVariableInstanceResponse> body = response.getBody();
+        if (body == null) {
+            log.error("Error on historic variables loading, query: {}: response body is empty", request);
+            return null;
+        }
+        if (body.getData() == null) {
+            body.setData(List.of());
+        }
+        return body;
+    }
+
+    @Nullable
+    protected List<FlowableVariableInstanceResponse> loadAllHistoricVariablePages(
+            FlowableProcessApiClient client,
+            FlowableVariableQueryRequest request,
+            @Nullable Sort sort) {
+        List<FlowableVariableInstanceResponse> result = new ArrayList<>();
+        int start = 0;
+        while (true) {
+            FlowableQueries.FlowableListQuery page = FlowableQueries.list(
+                    start, UNPAGED_PAGE_SIZE, sort, SORT_PROPERTIES);
+            FlowableDataResponse<FlowableVariableInstanceResponse> response =
+                    loadHistoricPage(client, request, page);
+            if (response == null) {
+                return null;
+            }
+            List<FlowableVariableInstanceResponse> data = response.getData();
+            result.addAll(data);
+
+            if (data.isEmpty() || result.size() >= response.getTotal() || data.size() < UNPAGED_PAGE_SIZE) {
+                return result;
+            }
+            start += data.size();
+        }
+    }
+
+    @Nullable
     protected List<FlowableVariableInstanceResponse> loadAllVariablePages(
             FlowableProcessApiClient client,
             FlowableVariableQueryRequest request,
@@ -640,6 +873,18 @@ public class FlowableVariableServiceImpl implements VariableService {
         return rows.stream()
                 .filter(Objects::nonNull)
                 .map(variableMapper::toVariableInstanceData)
+                .filter(Objects::nonNull)
+                .toList();
+    }
+
+    protected List<HistoricVariableInstanceData> mapHistoricVariables(
+            @Nullable Collection<FlowableVariableInstanceResponse> rows) {
+        if (rows == null) {
+            return List.of();
+        }
+        return rows.stream()
+                .filter(Objects::nonNull)
+                .map(variableMapper::toHistoricVariableInstanceData)
                 .filter(Objects::nonNull)
                 .toList();
     }

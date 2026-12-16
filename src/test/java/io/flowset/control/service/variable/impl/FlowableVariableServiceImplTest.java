@@ -8,6 +8,7 @@ package io.flowset.control.service.variable.impl;
 import feign.RequestInterceptor;
 import io.flowset.control.entity.engine.BpmEngine;
 import io.flowset.control.entity.filter.VariableFilter;
+import io.flowset.control.entity.variable.HistoricVariableInstanceData;
 import io.flowset.control.entity.variable.VariableInstanceData;
 import io.flowset.control.exception.EngineConnectionFailedException;
 import io.flowset.control.exception.RemoteProcessEngineException;
@@ -67,6 +68,7 @@ class FlowableVariableServiceImplTest {
     };
     private final AtomicReference<FeignClientCreationContext<?>> capturedContext = new AtomicReference<>();
     private final List<VariableQueryCall> queryCalls = new ArrayList<>();
+    private final List<VariableQueryCall> historicQueryCalls = new ArrayList<>();
     private final AtomicReference<Map<String, String>> activityRequestBody = new AtomicReference<>();
     private final AtomicReference<Integer> activityStart = new AtomicReference<>();
     private final AtomicReference<Integer> activitySize = new AtomicReference<>();
@@ -74,6 +76,7 @@ class FlowableVariableServiceImplTest {
     private BpmEngine engine;
     private FlowableVariableServiceImpl service;
     private Function<VariableQueryCall, FlowableDataResponse<FlowableVariableInstanceResponse>> queryResponder;
+    private Function<VariableQueryCall, FlowableDataResponse<FlowableVariableInstanceResponse>> historicQueryResponder;
 
     @BeforeEach
     void setUp() {
@@ -97,13 +100,34 @@ class FlowableVariableServiceImplTest {
             target.setExecutionId(source.getExecutionId());
             return target;
         });
+        when(mapper.toHistoricVariableInstanceData(any())).thenAnswer(invocation -> {
+            FlowableVariableInstanceResponse source = invocation.getArgument(0);
+            if (source == null) {
+                return null;
+            }
+            HistoricVariableInstanceData target = new HistoricVariableInstanceData();
+            target.setId(source.getId());
+            target.setHistoricVariableInstanceId(source.getId());
+            target.setName(source.getVariable() != null ? source.getVariable().getName() : null);
+            target.setProcessInstanceId(source.getProcessInstanceId());
+            target.setTaskId(source.getTaskId());
+            target.setExecutionId(source.getExecutionId());
+            return target;
+        });
 
         queryCalls.clear();
+        historicQueryCalls.clear();
         queryResponder = call -> variablePage(List.of(), 0);
+        historicQueryResponder = call -> variablePage(List.of(), 0);
         when(api.queryVariableInstances(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             VariableQueryCall call = variableQueryCall(invocation);
             queryCalls.add(call);
             return ResponseEntity.ok(queryResponder.apply(call));
+        });
+        when(api.queryHistoricVariableInstances(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            VariableQueryCall call = variableQueryCall(invocation);
+            historicQueryCalls.add(call);
+            return ResponseEntity.ok(historicQueryResponder.apply(call));
         });
         when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(activityPage(List.of())));
 
@@ -408,8 +432,8 @@ class FlowableVariableServiceImplTest {
     }
 
     @Test
-    @DisplayName("No selected engine returns empty/zero/null without HTTP calls; historic reads are empty stubs")
-    void givenNoSelectedEngine_whenReads_thenEmptyZeroNullAndStubs() {
+    @DisplayName("No selected engine returns empty/zero/null without HTTP calls for runtime and historic reads")
+    void givenNoSelectedEngine_whenReads_thenEmptyZeroNull() {
         when(engineService.getSelectedEngine()).thenReturn(null);
 
         assertThat(service.findRuntimeVariables(new VariableLoadContext())).isEmpty();
@@ -423,11 +447,502 @@ class FlowableVariableServiceImplTest {
     }
 
     @Test
-    @DisplayName("Historic reads are temporary stubs without HTTP calls when an engine is selected")
-    void givenSelectedEngine_whenHistoricReads_thenEmptyZeroNullAndNoHttp() {
-        assertThat(service.findHistoricVariables(new VariableLoadContext())).isEmpty();
+    @DisplayName("Historic no filter loads a page with explicit paging, no sort, no filters, no tenant and maps rows")
+    void givenNoFilterAndNoTenant_whenFindHistoricVariables_thenPageRequestedAndRowsMapped() {
+        historicQueryResponder = call -> variablePage(
+                List.of(variable("hvar-1", "pi-1", null, "exec-1", "amount")), 1);
+
+        List<HistoricVariableInstanceData> result = service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0)
+                .setMaxResults(10));
+
+        assertThat(result).extracting(HistoricVariableInstanceData::getId).containsExactly("hvar-1");
+        assertThat(result.getFirst().getProcessInstanceId()).isEqualTo("pi-1");
+        assertThat(historicQueryCalls).singleElement().satisfies(call -> {
+            assertThat(call.start()).isZero();
+            assertThat(call.size()).isEqualTo(10);
+            assertThat(call.sort()).isNull();
+            assertThat(call.order()).isNull();
+            FlowableVariableQueryRequest request = call.request();
+            assertThat(request.getProcessInstanceId()).isNull();
+            assertThat(request.getExecutionId()).isNull();
+            assertThat(request.getTaskId()).isNull();
+            assertThat(request.getVariableName()).isNull();
+            assertThat(request.getVariableNameLike()).isNull();
+            assertThat(request.getExcludeTaskVariables()).isNull();
+            assertThat(request.getExcludeLocalVariables()).isNull();
+        });
+        assertThat(queryCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Historic direct filters are sent as query body and blank values are omitted")
+    void givenSupportedAndBlankFilters_whenFindHistoricVariablesAndCount_thenRequestPopulated() {
+        VariableFilter filter = new VariableFilter();
+        filter.setProcessInstanceId("pi-1");
+        filter.setExecutionId("exec-1");
+        filter.setVariableName("amount");
+        historicQueryResponder = call -> variablePage(
+                List.of(variable("hvar-1", "pi-1", null, "exec-1", "amount")), 1);
+
+        List<HistoricVariableInstanceData> result = service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getHistoricVariablesCount(filter);
+
+        assertThat(result).hasSize(1);
+        assertThat(count).isEqualTo(1);
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls).allSatisfy(call -> {
+            FlowableVariableQueryRequest request = call.request();
+            assertThat(request.getProcessInstanceId()).isEqualTo("pi-1");
+            assertThat(request.getExecutionId()).isEqualTo("exec-1");
+            assertThat(request.getVariableName()).isEqualTo("amount");
+            assertThat(request.getVariableNameLike()).isNull();
+            assertThat(request.getExcludeTaskVariables()).isNull();
+            assertThat(request.getExcludeLocalVariables()).isNull();
+        });
+
+        historicQueryCalls.clear();
+        VariableFilter blank = new VariableFilter();
+        blank.setProcessInstanceId(" ");
+        blank.setExecutionId("");
+        blank.setVariableScopeId("  ");
+        blank.setVariableName(" ");
+        blank.setActivityInstanceId("");
+        service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(blank)
+                .setFirstResult(0)
+                .setMaxResults(1));
+        assertThat(historicQueryCalls).singleElement().satisfies(call -> {
+            FlowableVariableQueryRequest request = call.request();
+            assertThat(request.getProcessInstanceId()).isNull();
+            assertThat(request.getExecutionId()).isNull();
+            assertThat(request.getVariableName()).isNull();
+            assertThat(request.getTaskId()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("Historic variableScopeId wins over executionId and activityInstanceId; executionId wins over activityInstanceId")
+    void givenHistoricScopePrecedence_whenFindHistoricVariables_thenHighestPrecedenceScopeSent() {
+        VariableFilter scopeWins = new VariableFilter();
+        scopeWins.setVariableScopeId("scope-exec");
+        scopeWins.setExecutionId("exec-1");
+        scopeWins.setActivityInstanceId("act-1");
+        service.findHistoricVariables(new VariableLoadContext().setFilter(scopeWins)
+                .setFirstResult(0).setMaxResults(1));
+
+        VariableFilter executionWins = new VariableFilter();
+        executionWins.setExecutionId("exec-2");
+        executionWins.setActivityInstanceId("act-2");
+        service.findHistoricVariables(new VariableLoadContext().setFilter(executionWins)
+                .setFirstResult(0).setMaxResults(1));
+
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls.get(0).request().getExecutionId()).isEqualTo("scope-exec");
+        assertThat(historicQueryCalls.get(1).request().getExecutionId()).isEqualTo("exec-2");
+        verify(api, never()).queryHistoricActivityInstances(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Historic activityInstanceId resolves executionId through historic activity query and combines with processInstanceId")
+    void givenHistoricActivityInstance_whenFindHistoricVariablesAndCount_thenExecutionResolvedAndSent() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenAnswer(invocation -> {
+            activityRequestBody.set(invocation.getArgument(0));
+            activityStart.set(invocation.getArgument(1));
+            activitySize.set(invocation.getArgument(2));
+            return ResponseEntity.ok(activityPage(List.of(activity("act-1", "task-9", "exec-7"))));
+        });
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-1");
+        filter.setProcessInstanceId("pi-1");
+        historicQueryResponder = call -> variablePage(
+                List.of(variable("hvar-1", "pi-1", null, "exec-7", "amount")), 1);
+
+        List<HistoricVariableInstanceData> result = service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getHistoricVariablesCount(filter);
+
+        assertThat(result).hasSize(1);
+        assertThat(count).isEqualTo(1);
+        assertThat(activityRequestBody.get()).containsEntry("activityInstanceId", "act-1")
+                .containsEntry("processInstanceId", "pi-1");
+        assertThat(activityStart.get()).isZero();
+        assertThat(activitySize.get()).isEqualTo(1);
+        assertThat(historicQueryCalls).hasSize(2).allSatisfy(call -> {
+            assertThat(call.request().getExecutionId()).isEqualTo("exec-7");
+            assertThat(call.request().getProcessInstanceId()).isEqualTo("pi-1");
+        });
+        verify(api, times(2)).queryHistoricActivityInstances(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Unresolvable historic activityInstanceId returns empty list and zero count without querying variables")
+    void givenUnresolvableHistoricActivity_whenFindHistoricVariablesAndCount_thenEmptyZeroNoVariableQuery() {
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-missing");
+
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).isEmpty();
+        assertThat(service.getHistoricVariablesCount(filter)).isZero();
+        assertThat(historicQueryCalls).isEmpty();
+
+        RemoteProcessEngineException notFound = new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find an activity instance");
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenThrow(notFound);
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).isEmpty();
+        assertThat(service.getHistoricVariablesCount(filter)).isZero();
+        assertThat(historicQueryCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Historic tenant check with processInstanceId allows matching tenant, hides mismatch and treats blank as empty")
+    void givenTenantAndProcessInstanceFilter_whenHistoricReads_thenProcessInstanceTenantChecked() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        when(api.getHistoricProcessInstance("pi-1"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-1", "tenant-a")));
+        VariableFilter filter = new VariableFilter();
+        filter.setProcessInstanceId("pi-1");
+        historicQueryResponder = call -> variablePage(
+                List.of(variable("hvar-1", "pi-1", null, "exec-1", "a")), 1);
+
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).hasSize(1);
+        assertThat(service.getHistoricVariablesCount(filter)).isEqualTo(1);
+        verify(api, times(2)).getHistoricProcessInstance("pi-1");
+
+        historicQueryCalls.clear();
+        when(api.getHistoricProcessInstance("pi-1"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-1", "tenant-b")));
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).isEmpty();
+        assertThat(service.getHistoricVariablesCount(filter)).isZero();
+        assertThat(historicQueryCalls).isEmpty();
+
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("");
+        when(api.getHistoricProcessInstance("pi-1"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-1", null)));
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).hasSize(1);
+
+        historicQueryCalls.clear();
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn(null);
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter).setFirstResult(0).setMaxResults(10))).hasSize(1);
+        assertThat(historicQueryCalls).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Historic tenant without processInstanceId is emulated client-side with cached process-instance lookups")
+    void givenTenantWithoutProcessInstanceFilter_whenFindHistoricVariablesAndCount_thenRowsFilteredByProcessTenant() {
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        FlowableVariableInstanceResponse a1 = variable("hvar-1", "pi-1", null, "exec-1", "b");
+        FlowableVariableInstanceResponse a2 = variable("hvar-2", "pi-1", null, "exec-1", "a");
+        FlowableVariableInstanceResponse b = variable("hvar-3", "pi-2", null, "exec-2", "c");
+        FlowableVariableInstanceResponse noPi = variable("hvar-4", null, null, "exec-3", "d");
+        FlowableVariableInstanceResponse missingPi = variable("hvar-5", "pi-3", null, "exec-4", "e");
+        when(api.getHistoricProcessInstance("pi-1"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-1", "tenant-a")));
+        when(api.getHistoricProcessInstance("pi-2"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-2", "tenant-b")));
+        when(api.getHistoricProcessInstance("pi-3")).thenThrow(new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find a process instance with id 'pi-3'."));
+        historicQueryResponder = call -> variablePage(List.of(a1, a2, b, noPi, missingPi), 5);
+
+        long count = service.getHistoricVariablesCount(null);
+        List<HistoricVariableInstanceData> page = service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0)
+                .setMaxResults(1)
+                .setSort(Sort.by(Sort.Direction.DESC, "name")));
+
+        assertThat(count).isEqualTo(2);
+        assertThat(page).extracting(HistoricVariableInstanceData::getId).containsExactly("hvar-1");
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls).allSatisfy(call -> assertThat(call.size()).isEqualTo(500));
+        assertThat(historicQueryCalls.get(1).sort()).isEqualTo("variableName");
+        assertThat(historicQueryCalls.get(1).order()).isEqualTo("desc");
+        verify(api, times(2)).getHistoricProcessInstance("pi-1");
+        verify(api, times(2)).getHistoricProcessInstance("pi-2");
+        verify(api, times(2)).getHistoricProcessInstance("pi-3");
+    }
+
+    @Test
+    @DisplayName("Historic sort maps name to variableName, processInstanceId to itself and unmapped sorts are omitted")
+    void givenHistoricSorts_whenFindHistoricVariables_thenSupportedMappedAndUnsupportedOmitted() {
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("name", "variableName");
+        expected.put("processInstanceId", "processInstanceId");
+        expected.put("type", null);
+        expected.put("value", null);
+        expected.put("createTime", null);
+
+        expected.forEach((property, flowableField) -> {
+            historicQueryCalls.clear();
+            service.findHistoricVariables(new VariableLoadContext()
+                    .setFirstResult(0)
+                    .setMaxResults(5)
+                    .setSort(Sort.by(Sort.Direction.DESC, property)));
+
+            assertThat(historicQueryCalls).hasSize(1);
+            VariableQueryCall call = historicQueryCalls.getFirst();
+            if (flowableField == null) {
+                assertThat(call.sort()).as("sort for " + property).isNull();
+                assertThat(call.order()).as("order for " + property).isNull();
+            } else {
+                assertThat(call.sort()).as("sort for " + property).isEqualTo(flowableField);
+                assertThat(call.order()).as("order for " + property).isEqualTo("desc");
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("Historic partial paging loads all pages in size 500; count uses a one-row page and total")
+    void givenHistoricPartialPaging_whenFindHistoricVariables_thenAllPagesLoadedAndCountUsesTotal() {
+        historicQueryResponder = call -> {
+            if (call.start() == 0) {
+                return variablePage(historicVariables(500), 501);
+            }
+            if (call.start() == 500) {
+                return variablePage(List.of(variable("id-500", null, null, null, "last")), 501);
+            }
+            throw new AssertionError("Unexpected start " + call.start());
+        };
+
+        List<HistoricVariableInstanceData> result =
+                service.findHistoricVariables(new VariableLoadContext().setFirstResult(2));
+        long count = service.getHistoricVariablesCount(null);
+
+        assertThat(result).hasSize(501);
+        assertThat(historicQueryCalls).hasSize(3);
+        assertThat(historicQueryCalls.subList(0, 2)).allSatisfy(call -> assertThat(call.size()).isEqualTo(500));
+        assertThat(historicQueryCalls.get(1).start()).isEqualTo(500);
+        assertThat(historicQueryCalls.get(2).start()).isZero();
+        assertThat(historicQueryCalls.get(2).size()).isEqualTo(1);
+        assertThat(historicQueryCalls.get(2).sort()).isNull();
+        assertThat(count).isEqualTo(501);
+    }
+
+    @Test
+    @DisplayName("Historic non-2xx, null body and null response return empty/zero without throwing")
+    void givenNonSuccessOrNullBody_whenHistoricReads_thenEmptyZeroReturned() {
+        org.mockito.Mockito.doReturn(ResponseEntity.status(500).build())
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isEmpty();
         assertThat(service.getHistoricVariablesCount(null)).isZero();
-        assertThat(service.findHistoricVariableById("var-1")).isNull();
+
+        org.mockito.Mockito.doAnswer(invocation -> ResponseEntity.ok(null))
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isEmpty();
+        assertThat(service.getHistoricVariablesCount(null)).isZero();
+
+        org.mockito.Mockito.doReturn(null)
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isEmpty();
+        assertThat(service.getHistoricVariablesCount(null)).isZero();
+    }
+
+    @Test
+    @DisplayName("Historic connection error throws EngineConnectionFailedException; not-found returns empty/zero; other errors propagate")
+    void givenErrors_whenHistoricReads_thenExpectedHandling() {
+        historicQueryResponder = call -> {
+            throw new RuntimeException(new ConnectException("Connection refused"));
+        };
+        assertThatThrownBy(() -> service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0).setMaxResults(10)))
+                .isInstanceOfSatisfying(EngineConnectionFailedException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(-1));
+        assertThatThrownBy(() -> service.getHistoricVariablesCount(null))
+                .isInstanceOfSatisfying(EngineConnectionFailedException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(-1));
+
+        RemoteProcessEngineException notFound = new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find");
+        historicQueryResponder = call -> {
+            throw notFound;
+        };
+        assertThat(service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isEmpty();
+        assertThat(service.getHistoricVariablesCount(null)).isZero();
+
+        RemoteProcessEngineException badRequest = new RemoteProcessEngineException("Bad request")
+                .withEngineExceptionType("Bad request")
+                .withResponseMessage("Invalid query");
+        historicQueryResponder = call -> {
+            throw badRequest;
+        };
+        assertThatThrownBy(() -> service.findHistoricVariables(new VariableLoadContext()
+                .setFirstResult(0).setMaxResults(1))).isSameAs(badRequest);
+        assertThatThrownBy(() -> service.getHistoricVariablesCount(null)).isSameAs(badRequest);
+    }
+
+    @Test
+    @DisplayName("Historic composite id makes one targeted query with scope id and variable name")
+    void givenHistoricCompositeId_whenFindHistoricVariableById_thenOneTargetedRequestAndMatchByRealId() {
+        String executionId = FlowableVariableIdCodec.encode("execution", "exec-1", "amount", "hvar-1");
+        String taskId = FlowableVariableIdCodec.encode("task", "task-1", "amount", "hvar-1");
+        String processId = FlowableVariableIdCodec.encode("process", "pi-1", "amount", "hvar-1");
+        historicQueryResponder = call -> variablePage(List.of(
+                variable("hvar-other", "pi-1", null, "exec-1", "amount"),
+                variable("hvar-1", "pi-1", null, "exec-1", "amount")), 2);
+
+        service.findHistoricVariableById(executionId);
+        service.findHistoricVariableById(taskId);
+        service.findHistoricVariableById(processId);
+
+        assertThat(historicQueryCalls).hasSize(3);
+        assertThat(historicQueryCalls.get(0).request().getExecutionId()).isEqualTo("exec-1");
+        assertThat(historicQueryCalls.get(0).request().getTaskId()).isNull();
+        assertThat(historicQueryCalls.get(0).request().getProcessInstanceId()).isNull();
+        assertThat(historicQueryCalls.get(0).request().getVariableName()).isEqualTo("amount");
+        assertThat(historicQueryCalls.get(0).start()).isZero();
+        assertThat(historicQueryCalls.get(0).size()).isEqualTo(500);
+        assertThat(historicQueryCalls.get(0).sort()).isNull();
+        assertThat(historicQueryCalls.get(1).request().getTaskId()).isEqualTo("task-1");
+        assertThat(historicQueryCalls.get(1).request().getExecutionId()).isNull();
+        assertThat(historicQueryCalls.get(2).request().getProcessInstanceId()).isEqualTo("pi-1");
+        assertThat(historicQueryCalls.get(2).request().getExecutionId()).isNull();
+        assertThat(queryCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Historic composite id matches by name and scope when the real id differs; no match returns null")
+    void givenHistoricCompositeId_whenFindHistoricVariableById_thenFallbackMatchAndNotFound() {
+        String compositeId = FlowableVariableIdCodec.encode("execution", "exec-1", "amount", "hvar-old");
+        historicQueryResponder = call -> variablePage(List.of(
+                variable("hvar-new", "pi-1", null, "exec-1", "amount")), 1);
+        assertThat(service.findHistoricVariableById(compositeId)).isNotNull();
+
+        historicQueryCalls.clear();
+        historicQueryResponder = call -> variablePage(List.of(), 0);
+        assertThat(service.findHistoricVariableById(compositeId)).isNull();
+        assertThat(historicQueryCalls).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Historic onBeforeShow-style reload with the mappable composite id resolves via a targeted request")
+    void givenHistoricCompositeIdFromMapper_whenReload_thenResolvedByTargetedRequest() {
+        FlowableRestVariable restVariable = new FlowableRestVariable();
+        restVariable.setName("amount");
+        restVariable.setType("string");
+        restVariable.setValue("value");
+        FlowableVariableInstanceResponse row = new FlowableVariableInstanceResponse();
+        row.setId("hvar-1");
+        row.setProcessInstanceId("pi-1");
+        row.setExecutionId("exec-1");
+        row.setVariable(restVariable);
+        String compositeId = FlowableVariableIdCodec.encode("execution", "exec-1", "amount", "hvar-1");
+        historicQueryResponder = call -> variablePage(List.of(row), 1);
+        when(mapper.toHistoricVariableInstanceData(any())).thenAnswer(invocation -> {
+            HistoricVariableInstanceData target = new HistoricVariableInstanceData();
+            target.setId(compositeId);
+            target.setHistoricVariableInstanceId(compositeId);
+            target.setName("amount");
+            target.setExecutionId("exec-1");
+            return target;
+        });
+
+        HistoricVariableInstanceData loaded = service.findHistoricVariableById(compositeId);
+        int callsAfterLoad = historicQueryCalls.size();
+        HistoricVariableInstanceData reloaded =
+                service.findHistoricVariableById(loaded.getHistoricVariableInstanceId());
+
+        assertThat(loaded).isNotNull();
+        assertThat(reloaded).isNotNull();
+        assertThat(callsAfterLoad).isEqualTo(1);
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls.get(1).request().getExecutionId()).isEqualTo("exec-1");
+        assertThat(historicQueryCalls.get(1).request().getVariableName()).isEqualTo("amount");
+    }
+
+    @Test
+    @DisplayName("Malformed historic composite id returns null without HTTP or engine access")
+    void givenMalformedHistoricCompositeId_whenFindHistoricVariableById_thenNullWithoutInteractions() {
+        assertThat(service.findHistoricVariableById(
+                FlowableVariableIdCodec.PREFIX + "broken")).isNull();
+        verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
+    }
+
+    @Test
+    @DisplayName("Historic plain id falls back to scanning pages of 500 and matching the real id")
+    void givenHistoricPlainId_whenFindHistoricVariableById_thenPagesScanned() {
+        historicQueryResponder = call -> {
+            if (call.start() == 0) {
+                return variablePage(historicVariables(500), 501);
+            }
+            if (call.start() == 500) {
+                return variablePage(List.of(variable("plain-1", "pi-1", null, "exec-1", "x")), 501);
+            }
+            throw new AssertionError("Unexpected start " + call.start());
+        };
+
+        HistoricVariableInstanceData result = service.findHistoricVariableById("plain-1");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getId()).isEqualTo("plain-1");
+        assertThat(historicQueryCalls).hasSize(2);
+        assertThat(historicQueryCalls).allSatisfy(call -> {
+            assertThat(call.size()).isEqualTo(500);
+            assertThat(call.sort()).isNull();
+            assertThat(call.request().getProcessInstanceId()).isNull();
+        });
+        assertThat(historicQueryCalls.get(1).start()).isEqualTo(500);
+    }
+
+    @Test
+    @DisplayName("Historic detail checks tenant, handles not-found, non-2xx, null body, connection error and no engine")
+    void givenHistoricDetailErrorsAndTenant_whenFindHistoricVariableById_thenExpectedHandling() {
+        String compositeId = FlowableVariableIdCodec.encode("execution", "exec-1", "amount", "hvar-1");
+        when(tenantProvider.getCurrentUserTenantId()).thenReturn("tenant-a");
+        historicQueryResponder = call -> variablePage(List.of(
+                variable("hvar-1", "pi-1", null, "exec-1", "amount")), 1);
+        when(api.getHistoricProcessInstance("pi-1"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-1", "tenant-b")));
+        assertThat(service.findHistoricVariableById(compositeId)).isNull();
+
+        when(api.getHistoricProcessInstance("pi-1"))
+                .thenReturn(ResponseEntity.ok(historicProcess("pi-1", "tenant-a")));
+        assertThat(service.findHistoricVariableById(compositeId)).isNotNull();
+
+        org.mockito.Mockito.doThrow(new RemoteProcessEngineException("Not found")
+                        .withEngineExceptionType("Not found")
+                        .withResponseMessage("Could not find"))
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricVariableById(compositeId)).isNull();
+
+        org.mockito.Mockito.doReturn(ResponseEntity.status(500).build())
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricVariableById(compositeId)).isNull();
+
+        org.mockito.Mockito.doAnswer(invocation -> ResponseEntity.ok(null))
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThat(service.findHistoricVariableById(compositeId)).isNull();
+
+        org.mockito.Mockito.doThrow(new RuntimeException(new ConnectException("Connection refused")))
+                .when(api).queryHistoricVariableInstances(any(), any(), any(), any(), any());
+        assertThatThrownBy(() -> service.findHistoricVariableById(compositeId))
+                .isInstanceOfSatisfying(EngineConnectionFailedException.class, exception ->
+                        assertThat(exception.getStatusCode()).isEqualTo(-1));
+
+        when(engineService.getSelectedEngine()).thenReturn(null);
+        assertThat(service.findHistoricVariableById(compositeId)).isNull();
+    }
+
+    @Test
+    @DisplayName("Historic detail with no selected engine returns null without HTTP calls")
+    void givenNoSelectedEngine_whenFindHistoricVariableById_thenNull() {
+        when(engineService.getSelectedEngine()).thenReturn(null);
+        assertThat(service.findHistoricVariableById("hvar-1")).isNull();
         verifyNoInteractions(api);
     }
 
@@ -670,6 +1185,12 @@ class FlowableVariableServiceImplTest {
     private static List<FlowableVariableInstanceResponse> variables(int count) {
         return IntStream.range(0, count)
                 .mapToObj(index -> variable("id-" + index, "pi-" + index, null, "exec-" + index, "name-" + index))
+                .toList();
+    }
+
+    private static List<FlowableVariableInstanceResponse> historicVariables(int count) {
+        return IntStream.range(0, count)
+                .mapToObj(index -> variable("hid-" + index, "pi-" + index, null, "exec-" + index, "name-" + index))
                 .toList();
     }
 

@@ -905,6 +905,69 @@ class FlowableProcessApiClientContractTest {
     }
 
     @Test
+    @DisplayName("Historic variable instance query uses POST /query/historic-variable-instances with JSON body, paging params and response envelope")
+    void givenHistoricVariableQueryRequest_whenQueryHistoricVariableInstances_thenPostBodyQueryParamsAndResponseMapped()
+            throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if ("POST".equals(exchange.getRequestMethod())
+                    && "/query/historic-variable-instances".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"hvar-1","processInstanceId":"pi-1","taskId":"task-1","executionId":"exec-1","variable":{"name":"amount","type":"integer","value":42,"valueUrl":"http://localhost/process-api/runtime/variable-instances/hvar-1/data"}}],"total":1,"start":2,"size":25}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableVariableQueryRequest request = new FlowableVariableQueryRequest();
+        request.setExcludeTaskVariables(true);
+        request.setTaskId("task-1");
+        request.setExecutionId("exec-1");
+        request.setProcessInstanceId("pi-1");
+        request.setVariableName("amount");
+        request.setVariableNameLike("%am%");
+        request.setExcludeLocalVariables(false);
+
+        FlowableDataResponse<FlowableVariableInstanceResponse> page = client().queryHistoricVariableInstances(
+                request, 2, 25, "variableName", "desc").getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/historic-variable-instances");
+        assertThat(query.get()).contains("start=2", "size=25", "sort=variableName", "order=desc");
+        assertThat(contentType.get()).contains("application/json");
+        assertThat(body.get()).contains("\"excludeTaskVariables\":true",
+                        "\"taskId\":\"task-1\"",
+                        "\"executionId\":\"exec-1\"",
+                        "\"processInstanceId\":\"pi-1\"",
+                        "\"variableName\":\"amount\"",
+                        "\"variableNameLike\":\"%am%\"",
+                        "\"excludeLocalVariables\":false")
+                .doesNotContain("tenantId");
+        assertThat(page).isNotNull();
+        assertThat(page.getTotal()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
+        FlowableVariableInstanceResponse variable = page.getData().getFirst();
+        assertThat(variable.getId()).isEqualTo("hvar-1");
+        assertThat(variable.getProcessInstanceId()).isEqualTo("pi-1");
+        assertThat(variable.getTaskId()).isEqualTo("task-1");
+        assertThat(variable.getExecutionId()).isEqualTo("exec-1");
+        assertThat(variable.getVariable()).isNotNull();
+        assertThat(variable.getVariable().getName()).isEqualTo("amount");
+        assertThat(variable.getVariable().getType()).isEqualTo("integer");
+        assertThat(variable.getVariable().getValue()).isEqualTo(42);
+    }
+
+    @Test
     @DisplayName("Variable binary data is fetched from GET /runtime/variable-instances/{id}/data and bytes returned unchanged")
     void givenVariableId_whenGetVariableInstanceBinary_thenGetPathAndBytesReturned() throws IOException {
         AtomicReference<String> method = new AtomicReference<>();
