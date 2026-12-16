@@ -19,4 +19,5 @@ public class FlowableHistoricActivityInstance {
 
     private String id;
     private String taskId;
+    private String executionId;
 }
