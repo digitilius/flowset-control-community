@@ -55,6 +55,7 @@ import io.flowset.control.service.usertask.impl.FlowableUserTaskServiceImpl;
 import io.flowset.control.service.usertask.impl.NoopUserTaskServiceImpl;
 import io.flowset.control.service.variable.VariableService;
 import io.flowset.control.service.variable.impl.Camunda7VariableServiceImpl;
+import io.flowset.control.service.variable.impl.FlowableVariableServiceImpl;
 import io.flowset.control.service.variable.impl.NoopVariableServiceImpl;
 import jakarta.annotation.PostConstruct;
 import org.jspecify.annotations.Nullable;
@@ -195,10 +196,10 @@ public class EngineOperationServiceProvider {
     }
 
     /**
-     * Registers Flowable. The connection provider and read-only deployment, process-definition, process-instance and
-     * user-task services talk to the engine. Every other service is the {@code Noop} implementation, so a screen that
-     * reaches it gets an empty result instead of {@link IllegalStateException}. Camunda-only actions and tabs stay
-     * hidden because Flowable is not Camunda 7-compatible.
+     * Registers Flowable. The connection provider and read-only deployment, process-definition, process-instance,
+     * user-task and variable services talk to the engine. Every other service is the {@code Noop} implementation, so a
+     * screen that reaches it gets an empty result instead of {@link IllegalStateException}. Camunda-only actions and
+     * tabs stay hidden because Flowable is not Camunda 7-compatible.
      */
     protected void initFlowableServices() {
         EngineType key = EngineType.FLOWABLE;
@@ -216,7 +217,7 @@ public class EngineOperationServiceProvider {
         processDefinitionServiceMap.put(key, applicationContext.getBean(FlowableProcessDefinitionServiceImpl.class));
         processInstanceServiceMap.put(key, applicationContext.getBean(FlowableProcessInstanceServiceImpl.class));
         userTaskServiceMap.put(key, applicationContext.getBean(FlowableUserTaskServiceImpl.class));
-        variableServiceMap.put(key, applicationContext.getBean(NoopVariableServiceImpl.class));
+        variableServiceMap.put(key, applicationContext.getBean(FlowableVariableServiceImpl.class));
     }
 
     /**

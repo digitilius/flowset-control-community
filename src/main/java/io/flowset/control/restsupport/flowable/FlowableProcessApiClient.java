@@ -153,4 +153,32 @@ public interface FlowableProcessApiClient {
             @RequestBody Map<String, String> queryRequest,
             @RequestParam(value = "start", required = false) Integer start,
             @RequestParam(value = "size", required = false) Integer size);
+    /**
+     * One page of runtime variable instances. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/variable-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableVariableInstanceResponse>> queryVariableInstances(
+            @RequestBody FlowableVariableQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    /**
+     * One page of historic variable instances. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/historic-variable-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableVariableInstanceResponse>> queryHistoricVariableInstances(
+            @RequestBody FlowableVariableQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    /**
+     * Raw binary or serializable data of a runtime variable instance.
+     */
+    @GetMapping("/runtime/variable-instances/{varInstanceId}/data")
+    ResponseEntity<byte[]> getVariableInstanceBinary(
+            @PathVariable("varInstanceId") String varInstanceId);
 }
