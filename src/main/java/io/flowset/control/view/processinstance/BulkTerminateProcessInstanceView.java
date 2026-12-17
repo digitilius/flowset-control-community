@@ -7,7 +7,6 @@ package io.flowset.control.view.processinstance;
 
 import com.vaadin.flow.component.ClickEvent;
 import com.vaadin.flow.component.button.Button;
-import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.theme.lumo.LumoUtility;
 import io.flowset.control.entity.batch.BatchData;
@@ -15,7 +14,7 @@ import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.processinstance.ProcessInstanceBulkTerminateContext;
 import io.flowset.control.service.processinstance.ProcessInstanceService;
-import io.flowset.control.view.batch.notification.BatchNotificationContentFragment;
+import io.flowset.control.view.batch.notification.BatchOperationNotificationSupport;
 import io.jmix.flowui.Fragments;
 import io.jmix.flowui.Notifications;
 import io.jmix.flowui.component.checkbox.JmixCheckbox;
@@ -93,19 +92,13 @@ public class BulkTerminateProcessInstanceView extends StandardView {
     }
 
     protected void showBatchNotification(@Nullable BatchData batchData) {
-        BatchNotificationContentFragment batchNotificationContent = fragments.create(this, BatchNotificationContentFragment.class);
-        batchNotificationContent.setBatchId(batchData != null ? batchData.getId() : null);
-        batchNotificationContent.setTitle(messageBundle.getMessage("bulkTerminateProcessesStarted"));
-
-        Notification notification = notifications.create(batchNotificationContent.getContent())
-                .withCloseable(true)
-                .build();
-        notification.setDuration(BatchNotificationContentFragment.DEFAULT_DURATION);
-        notification.open();
+        BatchOperationNotificationSupport.showBulkOperationResult(notifications, fragments, this, batchData,
+                messageBundle.getMessage("bulkTerminateProcessesStarted"),
+                messageBundle.getMessage("bulkTerminateProcessesCompleted"));
     }
 
     protected boolean isSkipOptionsAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
+        return selectedEngineType == null || selectedEngineType.supportsCamundaProcessInstanceTerminateSkipFlags();
     }
 }

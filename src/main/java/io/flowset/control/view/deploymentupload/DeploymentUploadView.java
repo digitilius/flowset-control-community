@@ -24,6 +24,8 @@ import com.vaadin.flow.data.selection.SelectionEvent;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteParameters;
 import io.flowset.control.entity.deployment.DeploymentData;
+import io.flowset.control.entity.engine.EngineType;
+import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.entity.deployment.DeploymentResource;
 import io.flowset.control.entity.deployment.DeploymentResourceType;
 import io.flowset.control.entity.deployment.ResourceDeploymentReport;
@@ -101,11 +103,15 @@ public class DeploymentUploadView extends StandardView {
     protected UiComponents uiComponents;
     @Autowired
     protected ResourceDeploymentReportFactory resourceDeploymentReportFactory;
+    @Autowired
+    protected EngineService engineService;
     @ViewComponent
     protected MessageBundle messageBundle;
 
     @ViewComponent
     protected TextField deploymentNameField;
+    @ViewComponent
+    protected HorizontalLayout skipUnchangedBox;
     @ViewComponent
     protected Checkbox skipUnchangedField;
     @ViewComponent
@@ -151,7 +157,15 @@ public class DeploymentUploadView extends StandardView {
         initDeploymentNameField();
         initTenantInfo();
         initFilesPanel();
+        initEngineSpecificOptions();
         refreshFiles();
+    }
+
+    protected void initEngineSpecificOptions() {
+        EngineType engineType = engineService.getSelectedEngineType();
+        boolean duplicateFilteringAvailable = engineType == null
+                || engineType.supportsCamundaDeploymentDuplicateFiltering();
+        skipUnchangedBox.setVisible(duplicateFilteringAvailable);
     }
 
     protected void initFilesPanel() {

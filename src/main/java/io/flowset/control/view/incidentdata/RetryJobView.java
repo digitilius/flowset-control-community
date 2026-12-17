@@ -71,6 +71,6 @@ public class RetryJobView extends StandardView {
 
     protected boolean isRetriesAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
+        return selectedEngineType == null || selectedEngineType.supportsJobManagementUi();
     }
 }

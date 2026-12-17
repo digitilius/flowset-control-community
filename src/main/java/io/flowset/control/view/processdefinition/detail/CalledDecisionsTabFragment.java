@@ -80,6 +80,6 @@ public class CalledDecisionsTabFragment extends Fragment<VerticalLayout> {
 
     protected boolean isVersionBindingAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
+        return selectedEngineType == null || selectedEngineType.supportsCalledElementBindingVersionUi();
     }
 }

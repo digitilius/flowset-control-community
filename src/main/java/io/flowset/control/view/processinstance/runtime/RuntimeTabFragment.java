@@ -174,8 +174,10 @@ public class RuntimeTabFragment extends Fragment<HorizontalLayout> {
     protected List<RuntimeTabType> resolveTabTypes(@Nullable EngineType engineType) {
         List<RuntimeTabType> types = new ArrayList<>(List.of(RuntimeTabType.VARIABLES, RuntimeTabType.USER_TASKS,
                 RuntimeTabType.JOBS));
-        if (engineType == null || engineType.isCamunda7Compatible()) {
+        if (engineType == null || engineType.supportsExternalTaskUi()) {
             types.add(RuntimeTabType.EXTERNAL_TASKS);
+        }
+        if (engineType == null || engineType.supportsIncidentUi()) {
             types.add(RuntimeTabType.INCIDENTS);
         }
         return types;

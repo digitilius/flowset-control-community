@@ -108,6 +108,6 @@ public class SuspendJobAction extends SecuredBaseAction<SuspendJobAction> implem
 
     protected boolean isAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
+        return selectedEngineType == null || selectedEngineType.supportsJobManagementUi();
     }
 }
