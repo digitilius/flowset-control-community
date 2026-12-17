@@ -21,6 +21,7 @@ import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
+import io.flowset.control.restsupport.flowable.FlowableProcessDefinitionActionRequest;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineServiceDelegate;
@@ -40,18 +41,21 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
- * Read-only Flowable process-definition adapter. Flowable has no ID-list, key-list, or version-tag query parameters,
- * so ID/key lists are emulated and a requested version tag is ignored with a warning. Write operations belong to
- * phase 4.
+ * Flowable process-definition adapter. Flowable has no ID-list, key-list, or version-tag query parameters, so ID/key
+ * lists are emulated and a requested version tag is ignored with a warning. Flowable has no suspend/activate-by-key
+ * endpoint and no process-definition delete endpoint, so those operations enumerate versions and delete the owning
+ * deployments.
  */
 @EngineServiceDelegate
 @Service("control_FlowableProcessDefinitionService")
@@ -59,8 +63,8 @@ import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 public class FlowableProcessDefinitionServiceImpl implements ProcessDefinitionService {
 
     protected static final int UNPAGED_PAGE_SIZE = 500;
-    protected static final String PHASE_4_WRITE_MESSAGE =
-            "Flowable process definition write operations are implemented in phase 4";
+    protected static final String ACTION_ACTIVATE = "activate";
+    protected static final String ACTION_SUSPEND = "suspend";
     protected static final Map<String, String> SORT_PROPERTIES = Map.of(
             "name", "name",
             "key", "key",
@@ -254,32 +258,258 @@ public class FlowableProcessDefinitionServiceImpl implements ProcessDefinitionSe
 
     @Override
     public void activateById(String processDefinitionId, boolean activateBelongsInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            changeSuspensionStateById(createClient(), processDefinitionId, activateBelongsInstances, ACTION_ACTIVATE);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to activate process definition by id '{}' because of connection error: {}",
+                        processDefinitionId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void activateAllVersionsByKey(String processDefinitionKey, boolean activateBelongsInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            changeSuspensionStateByKey(createClient(), processDefinitionKey, activateBelongsInstances, ACTION_ACTIVATE);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to activate process definitions by key '{}' because of connection error: {}",
+                        processDefinitionKey, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void suspendById(String processDefinitionId, boolean suspendBelongsInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            changeSuspensionStateById(createClient(), processDefinitionId, suspendBelongsInstances, ACTION_SUSPEND);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to suspend process definition by id '{}' because of connection error: {}",
+                        processDefinitionId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void suspendAllVersionsByKey(String processDefinitionKey, boolean suspendBelongsInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            changeSuspensionStateByKey(createClient(), processDefinitionKey, suspendBelongsInstances, ACTION_SUSPEND);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to suspend process definitions by key '{}' because of connection error: {}",
+                        processDefinitionKey, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void deleteAllVersionsByKey(String processDefinitionKey, boolean deleteAllRelatedInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            FlowableProcessApiClient client = createClient();
+            Set<String> deploymentIds = new LinkedHashSet<>();
+            for (FlowableProcessDefinition definition : loadVersionsForCurrentTenant(client, processDefinitionKey)) {
+                if (definition != null && definition.getDeploymentId() != null) {
+                    deploymentIds.add(definition.getDeploymentId());
+                }
+            }
+            deleteDeploymentIds(client, deploymentIds, deleteAllRelatedInstances);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to delete process definitions by key '{}' because of connection error: {}",
+                        processDefinitionKey, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void deleteById(String processDefinitionId, boolean deleteAllRelatedInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            FlowableProcessApiClient client = createClient();
+            FlowableProcessDefinition definition = getDefinitionForDelete(client, processDefinitionId);
+            String deploymentId = definition.getDeploymentId();
+            if (StringUtils.isBlank(deploymentId)) {
+                throw new IllegalStateException(
+                        "Process definition '" + processDefinitionId + "' has no deployment id");
+            }
+            log.warn("Deleting deployment '{}' for process definition '{}' with cascade={}; this removes all "
+                    + "resources and process definitions in the deployment",
+                    deploymentId, processDefinitionId, deleteAllRelatedInstances);
+            client.deleteDeployment(deploymentId, deleteAllRelatedInstances);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to delete process definition by id '{}' because of connection error: {}",
+                        processDefinitionId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
+    }
+
+    protected void changeSuspensionStateById(FlowableProcessApiClient client,
+                                             String processDefinitionId,
+                                             boolean includeInstances,
+                                             String action) {
+        FlowableProcessDefinitionActionRequest request = new FlowableProcessDefinitionActionRequest();
+        request.setAction(action);
+        request.setIncludeProcessInstances(includeInstances);
+        try {
+            client.updateProcessDefinition(processDefinitionId, request);
+        } catch (RuntimeException e) {
+            if (isTargetStateConflict(e, action)) {
+                log.debug("Process definition '{}' is already in target state for action '{}'",
+                        processDefinitionId, action);
+                return;
+            }
+            throw e;
+        }
+    }
+
+    protected void changeSuspensionStateByKey(FlowableProcessApiClient client,
+                                              String processDefinitionKey,
+                                              boolean includeInstances,
+                                              String action) {
+        List<FlowableProcessDefinition> definitions = loadVersionsForCurrentTenant(client, processDefinitionKey);
+        for (FlowableProcessDefinition definition : definitions) {
+            if (definition == null || StringUtils.isBlank(definition.getId())) {
+                continue;
+            }
+            if (isAlreadyTargetState(definition, action)) {
+                continue;
+            }
+            changeSuspensionStateById(client, definition.getId(), includeInstances, action);
+        }
+    }
+
+    protected List<FlowableProcessDefinition> loadVersionsForCurrentTenant(FlowableProcessApiClient client,
+                                                                           String processDefinitionKey) {
+        String tenantId = blankToNull(engineTenantProvider.getCurrentUserTenantId());
+        ProcessDefinitionFilter filter = new ProcessDefinitionFilter();
+        filter.setKey(processDefinitionKey);
+        filter.setLatestVersionOnly(false);
+        List<FlowableProcessDefinition> definitions = loadAllDefinitionPages(client, filter, null, tenantId);
+        if (tenantId == null) {
+            return definitions;
+        }
+        return definitions.stream()
+                .filter(definition -> definition != null && tenantId.equals(definition.getTenantId()))
+                .toList();
+    }
+
+    protected void deleteDeploymentIds(FlowableProcessApiClient client,
+                                       Collection<String> deploymentIds,
+                                       boolean cascade) {
+        if (deploymentIds == null) {
+            return;
+        }
+        for (String deploymentId : deploymentIds) {
+            if (deploymentId == null) {
+                continue;
+            }
+            log.warn("Deleting deployment '{}' with cascade={}; this removes all resources and process definitions "
+                    + "in the deployment", deploymentId, cascade);
+            try {
+                client.deleteDeployment(deploymentId, cascade);
+            } catch (RuntimeException e) {
+                if (isNotFound(e)) {
+                    log.warn("Deployment '{}' was not found while deleting process definitions; treating it as already "
+                            + "deleted", deploymentId);
+                    continue;
+                }
+                throw e;
+            }
+        }
+    }
+
+    protected boolean isTargetStateConflict(Throwable error, String action) {
+        String expectedText = targetStateConflictText(action);
+        if (expectedText == null) {
+            return false;
+        }
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof RemoteProcessEngineException remoteException
+                    && StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Conflict")
+                    && StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), expectedText)) {
+                return true;
+            }
+            if (current instanceof FeignException feignException && feignException.status() == 409) {
+                String body = feignException.contentUTF8();
+                if (StringUtils.containsIgnoreCase(body, expectedText)) {
+                    return true;
+                }
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return false;
+    }
+
+    @Nullable
+    protected String targetStateConflictText(String action) {
+        if (ACTION_ACTIVATE.equals(action)) {
+            return "is already active";
+        }
+        if (ACTION_SUSPEND.equals(action)) {
+            return "is already suspended";
+        }
+        return null;
+    }
+
+    protected boolean isAlreadyTargetState(FlowableProcessDefinition definition, String action) {
+        boolean suspended = Boolean.TRUE.equals(definition.getSuspended());
+        if (ACTION_SUSPEND.equals(action)) {
+            return suspended;
+        }
+        if (ACTION_ACTIVATE.equals(action)) {
+            return !suspended;
+        }
+        return false;
+    }
+
+    protected FlowableProcessDefinition getDefinitionForDelete(FlowableProcessApiClient client,
+                                                               String processDefinitionId) {
+        ResponseEntity<FlowableProcessDefinition> response = client.getProcessDefinition(processDefinitionId);
+        FlowableProcessDefinition definition = response != null ? response.getBody() : null;
+        if (response == null || !response.getStatusCode().is2xxSuccessful() || definition == null) {
+            throw notFoundException(processDefinitionId);
+        }
+        String tenantId = blankToNull(engineTenantProvider.getCurrentUserTenantId());
+        if (tenantId != null && !tenantId.equals(definition.getTenantId())) {
+            throw notFoundException(processDefinitionId);
+        }
+        return definition;
+    }
+
+    protected RemoteProcessEngineException notFoundException(String processDefinitionId) {
+        return new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find a process definition with id '" + processDefinitionId + "'.");
+    }
+
+    @Nullable
+    protected String blankToNull(@Nullable String value) {
+        return StringUtils.isNotBlank(value) ? value : null;
     }
 
     protected FlowableProcessApiClient createClient() {

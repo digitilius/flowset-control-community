@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -98,6 +99,13 @@ public interface FlowableProcessApiClient {
     @GetMapping(value = "/repository/process-definitions/{processDefinitionId}", produces = "application/json")
     ResponseEntity<FlowableProcessDefinition> getProcessDefinition(
             @PathVariable("processDefinitionId") String processDefinitionId);
+
+    @PutMapping(value = "/repository/process-definitions/{processDefinitionId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableProcessDefinition> updateProcessDefinition(
+            @PathVariable("processDefinitionId") String processDefinitionId,
+            @RequestBody FlowableProcessDefinitionActionRequest request);
 
     @GetMapping("/repository/process-definitions/{processDefinitionId}/resourcedata")
     ResponseEntity<String> getProcessDefinitionResourceData(
