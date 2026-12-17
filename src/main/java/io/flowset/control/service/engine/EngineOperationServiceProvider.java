@@ -35,6 +35,7 @@ import io.flowset.control.service.externaltask.impl.Camunda7ExternalTaskServiceI
 import io.flowset.control.service.externaltask.impl.NoopExternalTaskServiceImpl;
 import io.flowset.control.service.incident.IncidentService;
 import io.flowset.control.service.incident.impl.Camunda7IncidentServiceImpl;
+import io.flowset.control.service.incident.impl.FlowableIncidentServiceImpl;
 import io.flowset.control.service.incident.impl.NoopIncidentServiceImpl;
 import io.flowset.control.service.job.JobService;
 import io.flowset.control.service.job.impl.Camunda7JobServiceImpl;
@@ -199,7 +200,7 @@ public class EngineOperationServiceProvider {
 
     /**
      * Registers Flowable. The connection provider and read-only activity, deployment, process-definition,
-     * process-instance, user-task, variable and job services talk to the engine. Every other service is the {@code Noop}
+     * process-instance, user-task, variable, job and incident services talk to the engine. Every other service is the {@code Noop}
      * implementation, so a screen that reaches it gets an empty result instead of {@link IllegalStateException}.
      * Camunda-only actions and tabs stay hidden because Flowable is not Camunda 7-compatible.
      */
@@ -213,7 +214,7 @@ public class EngineOperationServiceProvider {
         decisionInstanceServiceMap.put(key, applicationContext.getBean(NoopDecisionInstanceServiceImpl.class));
         deploymentServiceMap.put(key, applicationContext.getBean(FlowableDeploymentServiceImpl.class));
         externalTaskServiceMap.put(key, applicationContext.getBean(NoopExternalTaskServiceImpl.class));
-        incidentServiceMap.put(key, applicationContext.getBean(NoopIncidentServiceImpl.class));
+        incidentServiceMap.put(key, applicationContext.getBean(FlowableIncidentServiceImpl.class));
         jobServiceMap.put(key, applicationContext.getBean(FlowableJobServiceImpl.class));
         migrationServiceMap.put(key, applicationContext.getBean(NoopMigrationServiceImpl.class));
         processDefinitionServiceMap.put(key, applicationContext.getBean(FlowableProcessDefinitionServiceImpl.class));

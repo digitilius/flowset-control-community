@@ -35,6 +35,7 @@ import io.flowset.control.service.externaltask.impl.Camunda7ExternalTaskServiceI
 import io.flowset.control.service.externaltask.impl.NoopExternalTaskServiceImpl;
 import io.flowset.control.service.incident.IncidentService;
 import io.flowset.control.service.incident.impl.Camunda7IncidentServiceImpl;
+import io.flowset.control.service.incident.impl.FlowableIncidentServiceImpl;
 import io.flowset.control.service.incident.impl.NoopIncidentServiceImpl;
 import io.flowset.control.service.job.JobService;
 import io.flowset.control.service.job.impl.Camunda7JobServiceImpl;
@@ -376,7 +377,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
                 .isInstanceOf(FlowableDeploymentServiceImpl.class);
         assertThat(engineOperationServiceProvider.getExternalTaskService())
                 .isInstanceOf(NoopExternalTaskServiceImpl.class);
-        assertThat(engineOperationServiceProvider.getIncidentService()).isInstanceOf(NoopIncidentServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getIncidentService()).isInstanceOf(FlowableIncidentServiceImpl.class);
         assertThat(engineOperationServiceProvider.getJobService()).isInstanceOf(FlowableJobServiceImpl.class);
         assertThat(engineOperationServiceProvider.getMigrationService()).isInstanceOf(NoopMigrationServiceImpl.class);
         assertThat(engineOperationServiceProvider.getProcessDefinitionService())
