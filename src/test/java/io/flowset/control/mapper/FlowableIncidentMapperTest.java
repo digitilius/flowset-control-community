@@ -50,6 +50,8 @@ class FlowableIncidentMapperTest {
         assertThat(result.getFailedActivityId()).isEqualTo("taskA");
         assertThat(result.getTimestamp()).isNotNull();
         assertThat(result.getTimestamp().toString()).startsWith("2026-01-02T10:15:30");
+        assertThat(result.getCauseIncidentId()).isEqualTo("inc-1");
+        assertThat(result.getRootCauseIncidentId()).isEqualTo("inc-1");
     }
 
     @Test

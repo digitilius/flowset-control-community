@@ -48,6 +48,8 @@ public class FlowableIncidentMapper {
         target.setActivityId(elementId);
         target.setFailedActivityId(elementId);
         target.setTimestamp(resolveTimestamp(source));
+        target.setCauseIncidentId(jobId);
+        target.setRootCauseIncidentId(jobId);
         return target;
     }
 

@@ -54,6 +54,12 @@ public class DashboardServiceImpl implements DashboardService {
     }
 
     @Override
+    public long getRunningInstancesWithIncidentsCount(BpmEngine bpmEngine) {
+        return engineOperationServiceProvider.getDashboardService(bpmEngine)
+                .getRunningInstancesWithIncidentsCount(bpmEngine);
+    }
+
+    @Override
     public List<ProcessDefinitionStatistics> getProcessDefinitionStatistics(BpmEngine bpmEngine) {
         return engineOperationServiceProvider.getDashboardService(bpmEngine)
                 .getProcessDefinitionStatistics(bpmEngine);

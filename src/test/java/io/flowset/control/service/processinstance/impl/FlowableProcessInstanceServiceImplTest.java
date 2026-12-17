@@ -17,6 +17,8 @@ import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableJobResponse;
+import io.flowset.control.restsupport.flowable.FlowableManagementApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstance;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstanceQueryRequest;
@@ -54,6 +56,7 @@ import static org.mockito.Mockito.when;
 class FlowableProcessInstanceServiceImplTest {
 
     private final FlowableProcessApiClient api = mock(FlowableProcessApiClient.class);
+    private final FlowableManagementApiClient managementApi = mock(FlowableManagementApiClient.class);
     private final EngineService engineService = mock(EngineService.class);
     private final FeignClientProvider feignClientProvider = mock(FeignClientProvider.class);
     private final EngineAuthenticator authenticator = mock(EngineAuthenticator.class);
@@ -76,8 +79,12 @@ class FlowableProcessInstanceServiceImplTest {
         when(authenticator.createLockAwareAuthInterceptor(engine)).thenReturn(lockAware);
         when(feignClientProvider.createClient(any())).thenAnswer(invocation -> {
             capturedContext.set(invocation.getArgument(0));
+            if (capturedContext.get().getClientClass() == FlowableManagementApiClient.class) {
+                return managementApi;
+            }
             return api;
         });
+        stubEmptyDeadletterJobs();
         when(mapper.toRuntimeProcessInstanceData(any())).thenAnswer(invocation -> {
             FlowableProcessInstance source = invocation.getArgument(0);
             if (source == null) {
@@ -271,32 +278,56 @@ class FlowableProcessInstanceServiceImplTest {
     }
 
     @Test
-    @DisplayName("loadIncidents=true is ignored: incidents are false and no incident request is made")
-    void givenLoadIncidentsTrue_whenFindAllRuntimeInstances_thenHasIncidentsFalseAndNoIncidentCall() {
-        queryResponder = call -> page(List.of(instance("pi-1")), 1);
+    @DisplayName("loadIncidents=true marks instances with deadletter jobs")
+    void givenLoadIncidentsTrue_whenFindAllRuntimeInstances_thenHasIncidentsFromDeadletterJobs() {
+        queryResponder = call -> page(List.of(instance("pi-1"), instance("pi-2")), 2);
+        stubDeadletterJobs(deadletterJob("job-1", "pi-1"));
 
         List<RuntimeProcessInstanceData> result = service.findAllRuntimeInstances(new ProcessInstanceLoadContext()
                 .setLoadIncidents(true)
                 .setFirstResult(0)
                 .setMaxResults(10));
 
-        assertThat(result).hasSize(1);
-        assertThat(result.getFirst().getHasIncidents()).isFalse();
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).getHasIncidents()).isTrue();
+        assertThat(result.get(1).getHasIncidents()).isFalse();
         assertThat(queryCalls).hasSize(1);
     }
 
     @Test
-    @DisplayName("withIncidents=true returns empty list and zero count without HTTP or exception")
-    void givenWithIncidentsFilter_whenFindAllRuntimeInstancesAndCount_thenEmptyZeroAndNoHttp() {
+    @DisplayName("withIncidents=true returns empty list and zero count when no deadletter jobs exist")
+    void givenWithIncidentsFilterAndNoDeadletters_whenFindAllRuntimeInstancesAndCount_thenEmptyZero() {
         ProcessInstanceFilter filter = new ProcessInstanceFilter();
         filter.setWithIncidents(true);
+        stubEmptyDeadletterJobs();
 
         assertThat(service.findAllRuntimeInstances(new ProcessInstanceLoadContext()
                 .setFilter(filter)
                 .setFirstResult(0)
                 .setMaxResults(10))).isEmpty();
         assertThat(service.getRuntimeInstancesCount(filter)).isZero();
-        verifyNoInteractions(api, feignClientProvider, tenantProvider);
+        assertThat(queryCalls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("withIncidents=true queries runtime instances for deadletter process instance ids")
+    void givenWithIncidentsFilter_whenFindAllRuntimeInstances_thenFilteredByDeadletterProcessInstanceIds()
+            throws Exception {
+        ProcessInstanceFilter filter = new ProcessInstanceFilter();
+        filter.setWithIncidents(true);
+        stubDeadletterJobs(deadletterJob("job-1", "pi-incident"));
+        queryResponder = call -> page(List.of(instance("pi-incident")), 1);
+
+        List<RuntimeProcessInstanceData> result = service.findAllRuntimeInstances(new ProcessInstanceLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst().getId()).isEqualTo("pi-incident");
+        assertThat(queryCalls).hasSize(1);
+        assertThat(queryCalls.getFirst().request().getProcessInstanceIds())
+                .containsExactlyInAnyOrder("pi-incident");
     }
 
     @Test
@@ -568,5 +599,31 @@ class FlowableProcessInstanceServiceImplTest {
 
     private record QueryCall(FlowableProcessInstanceQueryRequest request, Integer start, Integer size,
                              String sort, String order) {
+    }
+
+    private void stubEmptyDeadletterJobs() {
+        when(managementApi.listDeadletterJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any()))
+                .thenReturn(ResponseEntity.ok(deadletterPage(List.of())));
+    }
+
+    private void stubDeadletterJobs(FlowableJobResponse... jobs) {
+        when(managementApi.listDeadletterJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any()))
+                .thenReturn(ResponseEntity.ok(deadletterPage(List.of(jobs))));
+    }
+
+    private static FlowableJobResponse deadletterJob(String id, String processInstanceId) {
+        FlowableJobResponse job = new FlowableJobResponse();
+        job.setId(id);
+        job.setProcessInstanceId(processInstanceId);
+        return job;
+    }
+
+    private static FlowableDataResponse<FlowableJobResponse> deadletterPage(List<FlowableJobResponse> jobs) {
+        FlowableDataResponse<FlowableJobResponse> response = new FlowableDataResponse<>();
+        response.setData(jobs);
+        response.setTotal(jobs.size());
+        return response;
     }
 }

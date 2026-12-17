@@ -50,7 +50,7 @@ public class ProcessInstanceFilter {
     @PropertyDatatype(value = EngineOffsetDateTimeDatatype.DATATYPE_NAME)
     protected OffsetDateTime endTimeBefore;
 
-    @EngineProperty(supportedFamilies = EngineFamily.CAMUNDA_7)
+    @EngineProperty(supportedFamilies = {EngineFamily.CAMUNDA_7, EngineFamily.FLOWABLE})
     protected Boolean withIncidents;
 
     protected Boolean unfinished;

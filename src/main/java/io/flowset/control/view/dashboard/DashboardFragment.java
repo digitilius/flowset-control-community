@@ -139,7 +139,9 @@ public class DashboardFragment extends Fragment<VerticalLayout> {
                 .withTimeout(uiProperties.getDashboardLoadTimeoutSec(), TimeUnit.SECONDS)
                 .withResultHandler(dashboardData -> {
                     deployedProcessesCard.refresh(dashboardData.getProcessCount());
-                    processInstancesCard.refresh(dashboardData.getRunningInstanceCount(), dashboardData.getSuspendedInstanceCount());
+                    processInstancesCard.refresh(dashboardData.getRunningInstanceCount(),
+                            dashboardData.getSuspendedInstanceCount(),
+                            dashboardData.getRunningInstancesWithIncidentsCount());
                     userTasksCard.refresh(dashboardData.getUserTasksCount());
                     recentActivityCard.refresh(dashboardData.getRecentActivity());
                     runningInstancesAndIncidentsCard.refresh(dashboardData.getProcessDefinitionStatistics());
@@ -148,7 +150,7 @@ public class DashboardFragment extends Fragment<VerticalLayout> {
                     log.error("Error occurs on dashboard data loading", throwable);
 
                     deployedProcessesCard.refresh(0);
-                    processInstancesCard.refresh(0, 0);
+                    processInstancesCard.refresh(0, 0, 0);
                     userTasksCard.refresh(0);
                     recentActivityCard.refresh(List.of());
                     runningInstancesAndIncidentsCard.refresh(List.of());
@@ -260,6 +262,9 @@ public class DashboardFragment extends Fragment<VerticalLayout> {
         long suspendedProcessCount = dashboardService.getSuspendedProcessCount(persistedEngined);
         dashboardData.setSuspendedInstanceCount(suspendedProcessCount);
 
+        long runningWithIncidentsCount = dashboardService.getRunningInstancesWithIncidentsCount(persistedEngined);
+        dashboardData.setRunningInstancesWithIncidentsCount(runningWithIncidentsCount);
+
         List<ProcessDefinitionStatistics> processStatistics = dashboardService.getProcessDefinitionStatistics(persistedEngined);
         dashboardData.setProcessDefinitionStatistics(processStatistics);
 
@@ -279,6 +284,7 @@ public class DashboardFragment extends Fragment<VerticalLayout> {
         private long processCount;
         private long runningInstanceCount;
         private long suspendedInstanceCount;
+        private long runningInstancesWithIncidentsCount;
         private long userTasksCount;
         private List<ProcessExecutionGraphEntry> recentActivity = new ArrayList<>();
         private List<ProcessDefinitionStatistics> processDefinitionStatistics = new ArrayList<>();

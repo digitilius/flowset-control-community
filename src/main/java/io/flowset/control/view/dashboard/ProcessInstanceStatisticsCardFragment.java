@@ -34,10 +34,11 @@ public class ProcessInstanceStatisticsCardFragment extends DashboardCard<Div> {
         }
     }
 
-    public void refresh(long runningCount, long suspendedCount) {
+    public void refresh(long runningCount, long suspendedCount, long runningWithIncidentsCount) {
         updateComponents(false);
 
-        runningProcessInstances.setText(formattedCount(runningCount));
+        runningProcessInstances.setText(messageBundle.formatMessage("processInstanceRunningCount",
+                formattedCount(runningCount), formattedCount(runningWithIncidentsCount)));
         suspendedProcessInstances.setText(formattedCount(suspendedCount));
     }
 

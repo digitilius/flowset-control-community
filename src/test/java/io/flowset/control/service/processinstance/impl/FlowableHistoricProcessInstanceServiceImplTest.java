@@ -21,6 +21,8 @@ import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstanceQueryRequest;
+import io.flowset.control.restsupport.flowable.FlowableJobResponse;
+import io.flowset.control.restsupport.flowable.FlowableManagementApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstance;
@@ -77,6 +79,7 @@ import static org.mockito.Mockito.when;
 class FlowableHistoricProcessInstanceServiceImplTest {
 
     private final FlowableProcessApiClient api = mock(FlowableProcessApiClient.class);
+    private final FlowableManagementApiClient managementApi = mock(FlowableManagementApiClient.class);
     private final EngineService engineService = mock(EngineService.class);
     private final FeignClientProvider feignClientProvider = mock(FeignClientProvider.class);
     private final EngineAuthenticator authenticator = mock(EngineAuthenticator.class);
@@ -104,8 +107,12 @@ class FlowableHistoricProcessInstanceServiceImplTest {
         when(authenticator.createLockAwareAuthInterceptor(engine)).thenReturn(lockAware);
         when(feignClientProvider.createClient(any())).thenAnswer(invocation -> {
             capturedContext.set(invocation.getArgument(0));
+            if (capturedContext.get().getClientClass() == FlowableManagementApiClient.class) {
+                return managementApi;
+            }
             return api;
         });
+        stubEmptyDeadletterJobs();
         when(mapper.toProcessInstanceData(any(), anyBoolean())).thenAnswer(invocation -> {
             FlowableHistoricProcessInstance source = invocation.getArgument(0);
             if (source == null) {
@@ -545,34 +552,37 @@ class FlowableHistoricProcessInstanceServiceImplTest {
     }
 
     @Test
-    @DisplayName("withIncidents=true returns empty list and zero count without HTTP or exception")
-    void givenWithIncidentsFilter_whenFindAllHistoricInstancesAndCount_thenEmptyZeroAndNoHttp() {
+    @DisplayName("withIncidents=true returns empty list and zero count when no deadletter jobs exist")
+    void givenWithIncidentsFilter_whenFindAllHistoricInstancesAndCount_thenEmptyZero() {
         ProcessInstanceFilter filter = new ProcessInstanceFilter();
         filter.setWithIncidents(true);
+        stubEmptyDeadletterJobs();
 
         assertThat(service.findAllHistoricInstances(new ProcessInstanceLoadContext()
                 .setFilter(filter)
                 .setFirstResult(0)
                 .setMaxResults(10))).isEmpty();
         assertThat(service.getHistoricInstancesCount(filter)).isZero();
-        verifyNoInteractions(api, feignClientProvider, tenantProvider);
+        assertThat(historicCalls).isEmpty();
     }
 
     @Test
-    @DisplayName("loadIncidents=true is ignored: incidents stay false and no incident request is made")
-    void givenLoadIncidentsTrue_whenFindAllHistoricInstances_thenHasIncidentsFalseAndNoIncidentCall() {
+    @DisplayName("loadIncidents=true marks historic instances using deadletter jobs")
+    void givenLoadIncidentsTrue_whenFindAllHistoricInstances_thenHasIncidentsFromDeadletterJobs() {
         historicResponder = call -> historicPage(List.of(
-                historic("pi-1", "completed", "invoice:1:abc")), 1);
+                historic("pi-1", "completed", "invoice:1:abc"),
+                historic("pi-2", "running", "invoice:1:abc")), 2);
+        stubDeadletterJobs(deadletterJob("job-1", "pi-2"));
 
         List<ProcessInstanceData> result = service.findAllHistoricInstances(new ProcessInstanceLoadContext()
                 .setLoadIncidents(true)
                 .setFirstResult(0)
                 .setMaxResults(10));
 
-        assertThat(result).hasSize(1);
-        assertThat(result.getFirst().getHasIncidents()).isFalse();
+        assertThat(result).hasSize(2);
+        assertThat(result.get(0).getHasIncidents()).isFalse();
+        assertThat(result.get(1).getHasIncidents()).isTrue();
         assertThat(historicCalls).hasSize(1);
-        assertThat(runtimeCalls).isEmpty();
     }
 
     @Test
@@ -854,18 +864,19 @@ class FlowableHistoricProcessInstanceServiceImplTest {
     }
 
     @Test
-    @DisplayName("URL with withIncidents=true returns empty list and zero count without HTTP or exception")
-    void givenWithIncidentsUrlParam_whenHistoricListAndCount_thenEmptyZeroAndNoHttp() {
+    @DisplayName("URL with withIncidents=true returns empty list and zero count when no deadletter jobs exist")
+    void givenWithIncidentsUrlParam_whenHistoricListAndCount_thenEmptyZero() {
         ProcessInstanceFilter filter = filterFromUrl(QueryParameters.simple(Map.of(
                 HAS_INCIDENTS_FILTER_PARAM, "true",
                 "mode", ProcessInstanceViewMode.ACTIVE.getId())));
+        stubEmptyDeadletterJobs();
 
         assertThat(service.findAllHistoricInstances(new ProcessInstanceLoadContext()
                 .setFilter(filter)
                 .setFirstResult(0)
                 .setMaxResults(10))).isEmpty();
         assertThat(service.getHistoricInstancesCount(filter)).isZero();
-        verifyNoInteractions(api, feignClientProvider, tenantProvider);
+        assertThat(historicCalls).isEmpty();
     }
 
     @Test
@@ -1109,5 +1120,31 @@ class FlowableHistoricProcessInstanceServiceImplTest {
 
     private record RuntimeCall(FlowableProcessInstanceQueryRequest request, Integer start, Integer size,
                                String sort, String order) {
+    }
+
+    private void stubEmptyDeadletterJobs() {
+        when(managementApi.listDeadletterJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any()))
+                .thenReturn(ResponseEntity.ok(deadletterPage(List.of())));
+    }
+
+    private void stubDeadletterJobs(FlowableJobResponse... jobs) {
+        when(managementApi.listDeadletterJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any()))
+                .thenReturn(ResponseEntity.ok(deadletterPage(List.of(jobs))));
+    }
+
+    private static FlowableJobResponse deadletterJob(String id, String processInstanceId) {
+        FlowableJobResponse job = new FlowableJobResponse();
+        job.setId(id);
+        job.setProcessInstanceId(processInstanceId);
+        return job;
+    }
+
+    private static FlowableDataResponse<FlowableJobResponse> deadletterPage(List<FlowableJobResponse> jobs) {
+        FlowableDataResponse<FlowableJobResponse> response = new FlowableDataResponse<>();
+        response.setData(jobs);
+        response.setTotal(jobs.size());
+        return response;
     }
 }

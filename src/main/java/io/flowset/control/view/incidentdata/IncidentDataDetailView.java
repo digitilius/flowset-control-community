@@ -32,6 +32,7 @@ import io.jmix.flowui.*;
 import io.jmix.flowui.component.textfield.TypedTextField;
 import io.jmix.flowui.kit.component.button.JmixButton;
 import io.jmix.flowui.view.*;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.jspecify.annotations.Nullable;
@@ -227,10 +228,15 @@ public class IncidentDataDetailView extends StandardDetailView<IncidentData> {
     }
 
     protected void initRootCauseIncidentFields() {
-        String rootCauseIncidentLabel;
         String rootCauseIncidentId = getEditedEntity().getRootCauseIncidentId();
-        boolean isRootCauseIncident = Strings.CS.equals(getEditedEntity().getIncidentId(), getEditedEntity().getRootCauseIncidentId());
+        if (StringUtils.isBlank(rootCauseIncidentId)) {
+            viewRootCauseIncidentBtn.setVisible(false);
+            rootCauseIncidentIdField.setValue("");
+            return;
+        }
+        boolean isRootCauseIncident = Strings.CS.equals(getEditedEntity().getIncidentId(), rootCauseIncidentId);
         retryAction.setVisible(isRootCauseIncident && (getEditedEntity().isJobFailed()) || getEditedEntity().isExternalTaskFailed());
+        String rootCauseIncidentLabel;
         if (isRootCauseIncident) {
             viewRootCauseIncidentBtn.setVisible(false);
             String processLabel = getEditedEntity().getProcessDefinitionId() != null ? processDefinitionIdField.getTypedValue() :
@@ -238,23 +244,30 @@ public class IncidentDataDetailView extends StandardDetailView<IncidentData> {
 
             rootCauseIncidentLabel = messageBundle.formatMessage("incidentWithProcess", rootCauseIncidentId, processLabel);
         } else {
+            viewRootCauseIncidentBtn.setVisible(true);
             rootCauseIncidentLabel = getRelatedIncidentFieldLabel(rootCauseIncidentId);
         }
-        rootCauseIncidentIdField.setValue(rootCauseIncidentLabel);
+        rootCauseIncidentIdField.setValue(rootCauseIncidentLabel != null ? rootCauseIncidentLabel : "");
     }
 
     protected void initCauseIncidentFields() {
-        String causeIncidentLabel;
         String causeIncidentId = getEditedEntity().getCauseIncidentId();
+        if (StringUtils.isBlank(causeIncidentId)) {
+            viewCauseIncidentBtn.setVisible(false);
+            causeIncidentIdField.setValue("");
+            return;
+        }
+        String causeIncidentLabel;
         if (Strings.CS.equals(getEditedEntity().getIncidentId(), causeIncidentId)) {
             viewCauseIncidentBtn.setVisible(false);
             String relatedProcess = getEditedEntity().getProcessDefinitionId() != null ?
                     processDefinitionIdField.getTypedValue() : messageBundle.getMessage("withoutProcessLabel");
             causeIncidentLabel = messageBundle.formatMessage("incidentWithProcess", causeIncidentId, relatedProcess);
         } else {
+            viewCauseIncidentBtn.setVisible(true);
             causeIncidentLabel = getRelatedIncidentFieldLabel(causeIncidentId);
         }
-        causeIncidentIdField.setValue(causeIncidentLabel);
+        causeIncidentIdField.setValue(causeIncidentLabel != null ? causeIncidentLabel : "");
     }
 
     protected void initProcessFields() {
@@ -263,6 +276,9 @@ public class IncidentDataDetailView extends StandardDetailView<IncidentData> {
     }
 
     protected String getRelatedIncidentFieldLabel(String relatedIncidentId) {
+        if (StringUtils.isBlank(relatedIncidentId)) {
+            return "";
+        }
         String relatedIncidentLabel;
         IncidentData relatedIncident = incidentService.findRuntimeIncidentById(relatedIncidentId);
         if (relatedIncident != null) {

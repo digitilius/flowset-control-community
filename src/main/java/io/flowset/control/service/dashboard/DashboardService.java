@@ -70,6 +70,15 @@ public interface DashboardService {
     long getSuspendedProcessCount(BpmEngine bpmEngine);
 
     /**
+     * Loads a count of active process instances that have open runtime incidents on the specified BPM engine.
+     *
+     * @param bpmEngine a BPM engine from which data needs to be loaded
+     * @return count of running process instances with incidents
+     */
+    @SecuredEntityLoad(entityClass = ProcessInstanceData.class)
+    long getRunningInstancesWithIncidentsCount(BpmEngine bpmEngine);
+
+    /**
      * Loads from the specified BPM engine the statistics about processes including information about open incidents and failed jobs.
      *
      * @param bpmEngine a BPM engine from which data needs to be loaded
