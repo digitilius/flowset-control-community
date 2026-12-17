@@ -15,6 +15,7 @@ import org.camunda.bpm.engine.ProcessEngineException;
 public class RemoteProcessEngineException extends ProcessEngineException {
     protected String responseMessage;
     protected String engineExceptionType;
+    protected int httpStatus;
 
     public RemoteProcessEngineException(String message, Throwable cause) {
         super(message, cause);
@@ -60,6 +61,15 @@ public class RemoteProcessEngineException extends ProcessEngineException {
 
     public RemoteProcessEngineException withEngineExceptionType(String engineExceptionType) {
         this.engineExceptionType = engineExceptionType;
+        return this;
+    }
+
+    public int getHttpStatus() {
+        return httpStatus;
+    }
+
+    public RemoteProcessEngineException withHttpStatus(int httpStatus) {
+        this.httpStatus = httpStatus;
         return this;
     }
 

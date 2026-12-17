@@ -19,6 +19,7 @@ import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableFeignErrors;
 import io.flowset.control.restsupport.flowable.FlowableJobActionRequest;
 import io.flowset.control.restsupport.flowable.FlowableJobResponse;
 import io.flowset.control.restsupport.flowable.FlowableManagementApiClient;
@@ -475,14 +476,7 @@ public class FlowableJobServiceImpl implements JobService {
     }
 
     protected boolean isNotFound(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof FeignException feignException && feignException.status() == 404) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
+        return FlowableFeignErrors.isNotFound(throwable);
     }
 
     @Nullable

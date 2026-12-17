@@ -55,4 +55,26 @@ class FlowableDateFormatsTest {
         assertThat(parsed.getOffset()).isEqualTo(ZoneOffset.ofHours(2));
         assertThat(parsed.toLocalDateTime().getSecond()).isEqualTo(26);
     }
+
+    @Test
+    @DisplayName("UTC formatting emits a single Z suffix")
+    void givenUtc_whenFormatOffsetDateTime_thenIsoZulu() {
+        OffsetDateTime utc = OffsetDateTime.of(2026, 12, 9, 21, 0, 0, 0, ZoneOffset.UTC);
+
+        String formatted = FlowableDateFormats.formatOffsetDateTime(utc);
+
+        assertThat(formatted).isEqualTo("2026-12-09T21:00:00Z");
+        assertThat(formatted).doesNotEndWith("ZZZ");
+    }
+
+    @Test
+    @DisplayName("Non-UTC formatting emits one colon offset")
+    void givenOffsetPlusThree_whenFormatOffsetDateTime_thenSingleOffset() {
+        OffsetDateTime shifted = OffsetDateTime.of(2026, 12, 9, 21, 0, 0, 0, ZoneOffset.ofHours(3));
+
+        String formatted = FlowableDateFormats.formatOffsetDateTime(shifted);
+
+        assertThat(formatted).endsWith("+03:00");
+        assertThat(formatted).doesNotContain("+0300");
+    }
 }

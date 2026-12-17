@@ -344,6 +344,23 @@ class FlowableVariableServiceImplWriteTest {
     }
 
     @Test
+    @DisplayName("Flowable 500 duplicate-variable body falls back to named PUT update")
+    void givenFlowableDuplicateVariable500_whenUpdateVariableBinary_thenCreateThenUpdate() throws Exception {
+        executionBinaryCreateResponder = call -> flowableDuplicateVariableException("exec-1", "blob");
+        File file = Files.createTempFile("binary", ".dat").toFile();
+        Files.writeString(file.toPath(), "v2", StandardCharsets.UTF_8);
+        VariableInstanceData variable = writable("blob", "binary", null, "exec-1", true);
+
+        service.updateVariableBinary(variable, file);
+
+        assertThat(executionBinaryCreates).hasSize(1);
+        assertThat(executionBinaryUpdates).singleElement().satisfies(call -> {
+            assertThat(call.executionId()).isEqualTo("exec-1");
+            assertThat(call.variableName()).isEqualTo("blob");
+        });
+    }
+
+    @Test
     @DisplayName("Binary create conflict falls back to named PUT update")
     void givenExistingBinary_whenUpdateVariableBinary_thenCreateThenUpdate() throws Exception {
         executionBinaryCreateResponder = call -> conflictException();
@@ -378,6 +395,26 @@ class FlowableVariableServiceImplWriteTest {
                 .request(request)
                 .headers(Collections.emptyMap())
                 .build());
+    }
+
+    private static RuntimeException flowableDuplicateVariableException(String executionId, String variableName) {
+        Request request = Request.create(Request.HttpMethod.POST, "/runtime/executions/" + executionId + "/variables",
+                Collections.emptyMap(), null, StandardCharsets.UTF_8, null);
+        String body = ("{\"message\":\"Internal server error\",\"exception\":\"Variable '%s' is already present "
+                + "on execution '%s'.\"}").formatted(variableName, executionId);
+        feign.Response response = feign.Response.builder()
+                .status(500)
+                .reason("Internal Server Error")
+                .request(request)
+                .headers(Collections.emptyMap())
+                .body(body, StandardCharsets.UTF_8)
+                .build();
+        Exception decoded = new FlowableFeignErrorDecoder()
+                .decode("FlowableProcessApiClient#createExecutionBinaryVariable", response);
+        if (decoded instanceof RuntimeException runtimeException) {
+            return runtimeException;
+        }
+        throw new RuntimeException(decoded);
     }
 
     private static VariableInstanceData writable(String name, String type, Object value, String executionId,

@@ -24,6 +24,7 @@ import io.flowset.control.restsupport.flowable.FlowableDateFormats;
 import io.flowset.control.restsupport.flowable.FlowableDeployment;
 import io.flowset.control.restsupport.flowable.FlowableDeploymentResource;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableFeignErrors;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
@@ -804,22 +805,6 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
     }
 
     protected boolean isNotFound(Throwable error) {
-        Throwable current = error;
-        while (current != null) {
-            if (current instanceof FeignException feignException && feignException.status() == 404) {
-                return true;
-            }
-            if (current instanceof RemoteProcessEngineException remoteException
-                    && (StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Not found")
-                    || StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), "Could not find"))) {
-                return true;
-            }
-            Throwable cause = current.getCause();
-            if (cause == current) {
-                break;
-            }
-            current = cause;
-        }
-        return false;
+        return FlowableFeignErrors.isNotFound(error);
     }
 }

@@ -24,6 +24,7 @@ import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableExecution;
 import io.flowset.control.restsupport.flowable.FlowableExecutionQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableFeignErrors;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstanceQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
@@ -808,22 +809,6 @@ public class FlowableActivityServiceImpl implements ActivityService {
     }
 
     protected boolean isNotFound(Throwable error) {
-        Throwable current = error;
-        while (current != null) {
-            if (current instanceof FeignException feignException && feignException.status() == 404) {
-                return true;
-            }
-            if (current instanceof RemoteProcessEngineException remoteException
-                    && (StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Not found")
-                    || StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), "Could not find"))) {
-                return true;
-            }
-            Throwable cause = current.getCause();
-            if (cause == current) {
-                break;
-            }
-            current = cause;
-        }
-        return false;
+        return FlowableFeignErrors.isNotFound(error);
     }
 }

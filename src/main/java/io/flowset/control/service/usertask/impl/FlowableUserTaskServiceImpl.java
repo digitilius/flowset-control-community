@@ -19,6 +19,7 @@ import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableFeignErrors;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricTaskInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricTaskQueryRequest;
@@ -674,22 +675,6 @@ public class FlowableUserTaskServiceImpl implements UserTaskService {
     }
 
     protected boolean isNotFound(Throwable error) {
-        Throwable current = error;
-        while (current != null) {
-            if (current instanceof FeignException feignException && feignException.status() == 404) {
-                return true;
-            }
-            if (current instanceof RemoteProcessEngineException remoteException
-                    && (StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Not found")
-                    || StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), "Could not find"))) {
-                return true;
-            }
-            Throwable cause = current.getCause();
-            if (cause == current) {
-                break;
-            }
-            current = cause;
-        }
-        return false;
+        return FlowableFeignErrors.isNotFound(error);
     }
 }

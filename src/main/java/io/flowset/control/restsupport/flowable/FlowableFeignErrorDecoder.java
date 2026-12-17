@@ -54,10 +54,12 @@ public class FlowableFeignErrorDecoder implements ErrorDecoder {
         }
 
         String detail = StringUtils.isNotBlank(error.getException()) ? error.getException() : error.getMessage();
+        Exception transport = defaultErrorDecoder.decode(methodKey, buffered);
         return new RemoteProcessEngineException(
-                "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, detail))
+                "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, detail), transport)
                 .withResponseMessage(detail)
-                .withEngineExceptionType(error.getMessage());
+                .withEngineExceptionType(error.getMessage())
+                .withHttpStatus(response.status());
     }
 
     protected FlowableErrorResponse readError(byte[] body) {

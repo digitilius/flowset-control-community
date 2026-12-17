@@ -379,7 +379,7 @@ public class FlowableDashboardServiceImpl implements DashboardService {
     }
 
     protected String formatQueryDate(OffsetDateTime value) {
-        return FlowableDateFormats.OFFSET_DATE_TIME.format(value.withOffsetSameInstant(ZoneOffset.UTC));
+        return FlowableDateFormats.formatOffsetDateTime(value.withOffsetSameInstant(ZoneOffset.UTC));
     }
 
     protected long extractTotal(@Nullable ResponseEntity<? extends FlowableDataResponse<?>> response) {
