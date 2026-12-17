@@ -18,12 +18,14 @@ import io.flowset.control.mapper.FlowableDeploymentMapper;
 import io.flowset.control.mapper.FlowableDeploymentResourceMapper;
 import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
+import io.flowset.control.restsupport.flowable.ByteArrayMultipartFile;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableDateFormats;
 import io.flowset.control.restsupport.flowable.FlowableDeployment;
 import io.flowset.control.restsupport.flowable.FlowableDeploymentResource;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
+import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
 import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
@@ -42,25 +44,34 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
- * Read-only Flowable deployment adapter. Flowable has no deployment-id, time-range, or tenant-list list parameters,
- * so those filters are emulated client-side. Write operations belong to phase 4.
+ * Flowable deployment adapter. Flowable has no deployment-id, time-range, or tenant-list list parameters, so those
+ * filters are emulated client-side. Unsupported write options are ignored with a warning.
  */
 @EngineServiceDelegate
 @Service("control_FlowableDeploymentService")
@@ -68,8 +79,6 @@ import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 public class FlowableDeploymentServiceImpl implements DeploymentService {
 
     protected static final int UNPAGED_PAGE_SIZE = 500;
-    protected static final String PHASE_4_WRITE_MESSAGE =
-            "Flowable deployment write operations are implemented in phase 4";
     protected static final Map<String, String> SORT_PROPERTIES = Map.of(
             "id", "id",
             "deploymentId", "id",
@@ -104,7 +113,53 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
 
     @Override
     public CreatedDeployment createDeployment(DeploymentContext context) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        if (context == null || context.getResources() == null || context.getResources().isEmpty()) {
+            throw new IllegalArgumentException("At least one resource is required to create a deployment");
+        }
+        try {
+            if (context.isSkipUnchangedResources()) {
+                log.warn("Flowable does not support duplicate filtering; ignoring skipUnchangedResources");
+            }
+            MultipartFile file = buildDeploymentFile(context);
+            FlowableProcessApiClient client = createClient();
+            String tenantId = blankToNull(engineTenantProvider.getCurrentUserTenantId());
+            String deploymentName = blankToNull(context.getDeploymentName());
+
+            ResponseEntity<FlowableDeployment> response =
+                    client.createDeployment(file, deploymentName, tenantId);
+            FlowableDeployment deployment = response != null ? response.getBody() : null;
+            if (deployment == null) {
+                log.warn("Flowable returned an empty deployment response");
+                return new CreatedDeployment(null, null, null, List.of(), List.of(), List.of());
+            }
+
+            String deploymentId = deployment.getId();
+            List<String> processDefinitionIds = List.of();
+            if (StringUtils.isNotBlank(deploymentId)) {
+                try {
+                    processDefinitionIds = loadDeployedProcessDefinitionIds(client, deploymentId);
+                } catch (RuntimeException e) {
+                    log.warn("Unable to load process definitions for deployed deployment '{}': {}",
+                            deploymentId, e.getMessage());
+                }
+            }
+
+            return new CreatedDeployment(
+                    deploymentId,
+                    deployment.getName(),
+                    toInstant(deployment.getDeploymentTime()),
+                    processDefinitionIds,
+                    List.of(),
+                    List.of());
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to create deployment '{}' because of connection error: {}",
+                        getDeploymentLogName(context), e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), 1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
@@ -285,7 +340,24 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
     @Override
     public void deleteById(String deploymentId, boolean deleteAllRelatedInstances, boolean skipCustomListeners,
                            boolean skipIoMappings) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            if (skipCustomListeners || skipIoMappings) {
+                log.warn("Flowable REST does not support skipCustomListeners/skipIoMappings; ignoring them "
+                        + "for deployment '{}'", deploymentId);
+            } else {
+                log.debug("Deleting deployment '{}' with cascade={}", deploymentId, deleteAllRelatedInstances);
+            }
+            FlowableProcessApiClient client = createClient();
+            client.deleteDeployment(deploymentId, deleteAllRelatedInstances);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to delete deployment by id '{}' because of connection error: {}",
+                        deploymentId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), 1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     protected FlowableProcessApiClient createClient() {
@@ -300,6 +372,137 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
                         .setErrorDecoder(errorDecoder)
                         .setRequestInterceptor(engineAuthenticator.createLockAwareAuthInterceptor(engine));
         return feignClientProvider.createClient(context);
+    }
+
+    protected MultipartFile buildDeploymentFile(DeploymentContext context) {
+        Map<String, InputStream> resources = context.getResources();
+        if (resources == null || resources.isEmpty()) {
+            throw new IllegalArgumentException("At least one resource is required to create a deployment");
+        }
+
+        List<ResourceEntry> entries = new ArrayList<>(resources.size());
+        for (Map.Entry<String, InputStream> resource : resources.entrySet()) {
+            entries.add(new ResourceEntry(resource.getKey(), readAllBytes(resource.getValue())));
+        }
+
+        if (entries.size() == 1) {
+            ResourceEntry only = entries.getFirst();
+            if (isBpmnResource(only.name()) || isArchiveResource(only.name())) {
+                return new ByteArrayMultipartFile(only.name(), only.content());
+            }
+            return new ByteArrayMultipartFile(archiveName(only.name()), zipResources(entries));
+        }
+
+        return new ByteArrayMultipartFile(archiveName(entries.getFirst().name()), zipResources(entries));
+    }
+
+    protected List<String> loadDeployedProcessDefinitionIds(FlowableProcessApiClient client,
+                                                            String deploymentId) {
+        List<String> ids = new ArrayList<>();
+        int start = 0;
+        int loadedRows = 0;
+        while (true) {
+            ResponseEntity<FlowableDataResponse<FlowableProcessDefinition>> response = client.listProcessDefinitions(
+                    start, UNPAGED_PAGE_SIZE, null, null, null, null, null, null,
+                    deploymentId, null, null, null);
+            FlowableDataResponse<FlowableProcessDefinition> body = response != null ? response.getBody() : null;
+            List<FlowableProcessDefinition> data = body != null ? body.getData() : null;
+            if (data == null || data.isEmpty()) {
+                return ids;
+            }
+
+            data.stream()
+                    .filter(Objects::nonNull)
+                    .map(FlowableProcessDefinition::getId)
+                    .filter(Objects::nonNull)
+                    .forEach(ids::add);
+            loadedRows += data.size();
+            if (data.size() < UNPAGED_PAGE_SIZE || loadedRows >= body.getTotal()) {
+                return ids;
+            }
+            start += data.size();
+        }
+    }
+
+    @Nullable
+    protected Instant toInstant(@Nullable String deploymentTime) {
+        if (StringUtils.isBlank(deploymentTime)) {
+            return null;
+        }
+        OffsetDateTime time = deploymentMapper.parseDeploymentTime(deploymentTime);
+        return time != null ? time.toInstant() : null;
+    }
+
+    protected String getDeploymentLogName(DeploymentContext context) {
+        if (StringUtils.isNotBlank(context.getDeploymentName())) {
+            return context.getDeploymentName();
+        }
+        return String.join(", ", context.getResources().keySet());
+    }
+
+    @Nullable
+    protected String blankToNull(@Nullable String value) {
+        return StringUtils.isNotBlank(value) ? value : null;
+    }
+
+    protected boolean isBpmnResource(@Nullable String resourceName) {
+        return resourceName != null
+                && (resourceName.endsWith(".bpmn") || resourceName.endsWith(".bpmn20.xml"));
+    }
+
+    protected boolean isArchiveResource(@Nullable String resourceName) {
+        if (resourceName == null) {
+            return false;
+        }
+        String lowerCase = resourceName.toLowerCase(Locale.ROOT);
+        return lowerCase.endsWith(".zip") || lowerCase.endsWith(".bar");
+    }
+
+    protected String archiveName(@Nullable String resourceName) {
+        String normalized = resourceName != null ? resourceName.replace('\\', '/') : "";
+        int lastSlash = normalized.lastIndexOf('/');
+        String base = lastSlash >= 0 ? normalized.substring(lastSlash + 1) : normalized;
+        int extensionIndex = base.lastIndexOf('.');
+        if (extensionIndex >= 0) {
+            base = base.substring(0, extensionIndex);
+        }
+        return StringUtils.isNotBlank(base) ? base + ".zip" : "deployment.zip";
+    }
+
+    protected byte[] zipResources(List<ResourceEntry> resources) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(output, StandardCharsets.UTF_8)) {
+            for (ResourceEntry resource : resources) {
+                zip.putNextEntry(new ZipEntry(normalizeZipEntryName(resource.name())));
+                zip.write(resource.content());
+                zip.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Unable to create deployment archive", e);
+        }
+        return output.toByteArray();
+    }
+
+    protected String normalizeZipEntryName(@Nullable String resourceName) {
+        String normalized = resourceName != null ? resourceName.replace('\\', '/') : "";
+        while (normalized.startsWith("/")) {
+            normalized = normalized.substring(1);
+        }
+        return normalized;
+    }
+
+    protected byte[] readAllBytes(@Nullable InputStream stream) {
+        if (stream == null) {
+            throw new IllegalArgumentException("Deployment resource content must not be null");
+        }
+        try {
+            return stream.readAllBytes();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Unable to read deployment resource content", e);
+        }
+    }
+
+    protected record ResourceEntry(String name, byte[] content) {
     }
 
     protected List<DeploymentData> loadAllPages(FlowableProcessApiClient client,

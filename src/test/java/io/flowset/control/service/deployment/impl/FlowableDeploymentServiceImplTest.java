@@ -23,7 +23,6 @@ import io.flowset.control.restsupport.flowable.FlowableDeployment;
 import io.flowset.control.restsupport.flowable.FlowableDeploymentResource;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
-import io.flowset.control.service.deployment.DeploymentContext;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineTenantProvider;
@@ -659,16 +658,6 @@ class FlowableDeploymentServiceImplTest {
         assertThatThrownBy(() -> service.getDeploymentResources("id")).isSameAs(connectionFailure);
         assertThatThrownBy(() -> service.getDeploymentResourceData("id", "process.bpmn"))
                 .isSameAs(connectionFailure);
-    }
-
-    @Test
-    @DisplayName("Write methods fail fast until phase 4 without HTTP calls")
-    void givenWriteMethods_whenInvoked_thenUnsupportedOperationAndNoHttp() {
-        assertThatThrownBy(() -> service.createDeployment(mock(DeploymentContext.class)))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.deleteById("id", true, true, true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        verifyNoInteractions(api);
     }
 
     private static OffsetDateTime time(String iso) {
