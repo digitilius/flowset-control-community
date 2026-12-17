@@ -556,24 +556,6 @@ class FlowableProcessDefinitionServiceImplTest {
         assertThat(service.findAll(new ProcessDefinitionLoadContext())).isEmpty();
     }
 
-    @Test
-    @DisplayName("All write methods fail fast until phase 4 without HTTP calls")
-    void givenWriteMethod_whenInvoked_thenUnsupportedOperationAndNoHttp() {
-        assertThatThrownBy(() -> service.activateById("id", true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.activateAllVersionsByKey("key", true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.suspendById("id", true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.suspendAllVersionsByKey("key", true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.deleteAllVersionsByKey("key", true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.deleteById("id", true))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        verifyNoInteractions(api);
-    }
-
     private static RemoteProcessEngineException remoteNotFound() {
         return new RemoteProcessEngineException("Not found")
                 .withEngineExceptionType("Not found")
