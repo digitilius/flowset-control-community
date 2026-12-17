@@ -5,6 +5,7 @@
 
 package io.flowset.control.restsupport.flowable;
 
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
@@ -34,6 +35,16 @@ public final class FlowableDateFormats {
             .optionalEnd()
             .appendPattern("[XXX][XX][X]")
             .toFormatter();
+
+    /**
+     * Outbound dates for Flowable query and REST bodies. Do not use {@link #OFFSET_DATE_TIME} for formatting: its
+     * optional offset sections emit duplicate zone text when formatting.
+     */
+    public static final DateTimeFormatter OFFSET_DATE_TIME_FORMAT = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+
+    public static String formatOffsetDateTime(OffsetDateTime value) {
+        return OFFSET_DATE_TIME_FORMAT.format(value);
+    }
 
     private FlowableDateFormats() {
     }

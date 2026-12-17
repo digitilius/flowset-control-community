@@ -56,6 +56,20 @@ class FlowableFeignErrorDecoderTest {
         assertThat(decoded).isInstanceOf(FeignException.class);
     }
 
+    @Test
+    @DisplayName("Flowable not-found keeps HTTP status and Feign cause")
+    void givenNotFoundErrorInfo_whenDecode_thenStatusAndCausePreserved() {
+        Response response = response(404, "{\"message\":\"Not found\",\"exception\":\"Could not find a job with id 'j'.\"}");
+
+        Exception decoded = decoder.decode("FlowableManagementApiClient#getExecutableJob(String)", response);
+
+        assertThat(decoded).isInstanceOf(RemoteProcessEngineException.class);
+        RemoteProcessEngineException engineException = (RemoteProcessEngineException) decoded;
+        assertThat(engineException.getHttpStatus()).isEqualTo(404);
+        assertThat(engineException.getCause()).isInstanceOf(FeignException.class);
+        assertThat(((FeignException) engineException.getCause()).status()).isEqualTo(404);
+    }
+
     private static Response response(int status, String body) {
         Request request = Request.create(Request.HttpMethod.GET, "http://localhost/process-api/management/engine",
                 Map.of(), null, StandardCharsets.UTF_8, new RequestTemplate());

@@ -136,6 +136,21 @@ class FlowableJobServiceImplTest {
     }
 
     @Test
+    @DisplayName("findById falls through decoded Flowable 404 JSON from executable bucket")
+    void givenDecodedNotFound_whenFindById_thenDeadletterResolved() {
+        when(api.getExecutableJob("job-42")).thenThrow(flowableDecodedNotFound("job-42"));
+        when(api.getTimerJob("job-42")).thenThrow(flowableDecodedNotFound("job-42"));
+        when(api.getSuspendedJob("job-42")).thenThrow(flowableDecodedNotFound("job-42"));
+        FlowableJobResponse dead = job("job-42", "pi", "act", 0, true);
+        when(api.getDeadletterJob("job-42")).thenReturn(ResponseEntity.ok(dead));
+
+        JobData result = service.findById("job-42");
+
+        assertThat(result).isNotNull();
+        assertThat(result.getJobId()).isEqualTo("job-42");
+    }
+
+    @Test
     @DisplayName("findById probes buckets until a job is found")
     void givenDeadletterJob_whenFindById_thenResolved() {
         when(api.getExecutableJob("job-42")).thenThrow(notFound());
@@ -214,6 +229,19 @@ class FlowableJobServiceImplTest {
         when(api.executeExecutableJob(any(), any())).thenReturn(ResponseEntity.noContent().build());
 
         assertThat(service.setJobRetriesAsync(List.of("exec-1"), 1)).isNull();
+    }
+
+    @Test
+    @DisplayName("Stacktrace resolves job through decoded Flowable 404 from earlier buckets")
+    void givenDecodedNotFound_whenGetErrorDetails_thenStacktraceFromDeadletter() {
+        when(api.getExecutableJob("dead-1")).thenThrow(flowableDecodedNotFound("dead-1"));
+        when(api.getTimerJob("dead-1")).thenThrow(flowableDecodedNotFound("dead-1"));
+        when(api.getSuspendedJob("dead-1")).thenThrow(flowableDecodedNotFound("dead-1"));
+        when(api.getDeadletterJob("dead-1")).thenReturn(ResponseEntity.ok(job("dead-1", "pi", "a", 0, true)));
+        when(api.getDeadletterJobExceptionStacktrace("dead-1"))
+                .thenReturn(ResponseEntity.ok("java.lang.RuntimeException: boom"));
+
+        assertThat(service.getErrorDetails("dead-1")).isEqualTo("java.lang.RuntimeException: boom");
     }
 
     @Test
@@ -330,6 +358,25 @@ class FlowableJobServiceImplTest {
                 .body("{}", StandardCharsets.UTF_8)
                 .build();
         return feign.FeignException.errorStatus("get", response);
+    }
+
+    private static RuntimeException flowableDecodedNotFound(String jobId) {
+        Request request = Request.create(Request.HttpMethod.GET, "/management/jobs/" + jobId,
+                java.util.Map.of(), null, new RequestTemplate());
+        String body = "{\"message\":\"Not found\",\"exception\":\"Could not find a job with id '%s'.\"}"
+                .formatted(jobId);
+        Response response = Response.builder()
+                .status(404)
+                .reason("Not Found")
+                .request(request)
+                .body(body, StandardCharsets.UTF_8)
+                .build();
+        Exception decoded = new FlowableFeignErrorDecoder()
+                .decode("FlowableManagementApiClient#getExecutableJob(String)", response);
+        if (decoded instanceof RuntimeException runtimeException) {
+            return runtimeException;
+        }
+        throw new RuntimeException(decoded);
     }
 
 }

@@ -23,6 +23,7 @@ import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableDateFormats;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableFeignErrors;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstanceQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
@@ -1121,23 +1122,7 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
     }
 
     protected boolean isNotFound(Throwable error) {
-        Throwable current = error;
-        while (current != null) {
-            if (current instanceof FeignException feignException && feignException.status() == 404) {
-                return true;
-            }
-            if (current instanceof RemoteProcessEngineException remoteException
-                    && (StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Not found")
-                    || StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), "Could not find"))) {
-                return true;
-            }
-            Throwable cause = current.getCause();
-            if (cause == current) {
-                break;
-            }
-            current = cause;
-        }
-        return false;
+        return FlowableFeignErrors.isNotFound(error);
     }
 
     @Nullable

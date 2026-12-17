@@ -19,6 +19,7 @@ import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
+import io.flowset.control.restsupport.flowable.FlowableFeignErrors;
 import io.flowset.control.restsupport.flowable.FlowableJobResponse;
 import io.flowset.control.restsupport.flowable.FlowableManagementApiClient;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
@@ -488,14 +489,7 @@ public class FlowableIncidentServiceImpl implements IncidentService {
     }
 
     protected boolean isNotFound(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof FeignException feignException && feignException.status() == 404) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
+        return FlowableFeignErrors.isNotFound(throwable);
     }
 
     @Nullable
