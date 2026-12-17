@@ -1,0 +1,111 @@
+#
+# Copyright (c) Haulmont 2024. All Rights Reserved.
+# Use is subject to license terms.
+#
+
+# Full configuration with Flowset control application + database and external Flowable REST + database.
+# See docker-compose-core.yaml for Flowset Control only, or docker-compose-full.yaml for Operaton.
+
+services:
+  flowset-control-app: # Flowset Сontrol web application exposed on configured port (by default 8081)
+    image: flowset/flowset-control-community:latest
+    container_name: flowset-control-app
+    build: ..
+    restart: "no"
+    environment:
+      MAIN_DATASOURCE_URL: "jdbc:postgresql://flowset-control-database/${FLOWSET_CONTROL_DB_NAME}"
+      MAIN_DATASOURCE_USERNAME: "${FLOWSET_CONTROL_DB_USERNAME}"
+      MAIN_DATASOURCE_PASSWORD: "${FLOWSET_CONTROL_DB_PASSWORD}"
+      SERVER_PORT: "${FLOWSET_CONTROL_SERVER_PORT}"
+      UI_LOGIN_DEFAULTUSERNAME: "${FLOWSET_CONTROL_UI_DEFAULT_USERNAME}"
+      UI_LOGIN_DEFAULTPASSWORD: "${FLOWSET_CONTROL_UI_DEFAULT_PASSWORD}"
+    ports:
+      - "${FLOWSET_CONTROL_SERVER_PORT}:${FLOWSET_CONTROL_SERVER_PORT}"
+    depends_on:
+      flowset-control-database:
+        condition: service_started
+    healthcheck:
+      test: curl --fail --silent http://localhost:$$SERVER_PORT/actuator/health | grep UP || exit 1
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    networks:
+      - flowset-control-platform-net
+
+  flowset-control-database: # PostgresQL database used by Flowset Сontrol web application
+    image: postgres:16.3
+    container_name: flowset-control-database
+    restart: "no"
+    ports:
+      - "5432:5432"
+    volumes:
+      - flowset-control-database_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: "${FLOWSET_CONTROL_DB_USERNAME}"
+      POSTGRES_PASSWORD: "${FLOWSET_CONTROL_DB_PASSWORD}"
+      POSTGRES_DB: "${FLOWSET_CONTROL_DB_NAME}"
+    healthcheck:
+      test: pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    networks:
+      - flowset-control-platform-net
+
+  flowable-rest: # Flowable REST (Process API) exposed on configured port (by default 8080)
+    container_name: flowable-rest
+    image: flowable/flowable-rest:${FLOWABLE_REST_VERSION}
+    environment:
+      SPRING_DATASOURCE_DRIVER_CLASS_NAME: "org.postgresql.Driver"
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://flowable-rest-database:5432/${FLOWABLE_DB_NAME}"
+      SPRING_DATASOURCE_USERNAME: "${FLOWABLE_DB_USERNAME}"
+      SPRING_DATASOURCE_PASSWORD: "${FLOWABLE_DB_PASSWORD}"
+      SERVER_PORT: "${FLOWABLE_SERVER_PORT}"
+      FLOWABLE_REST_APP_ADMIN_USER_ID: "${FLOWABLE_REST_ADMIN_USERNAME}"
+      FLOWABLE_REST_APP_ADMIN_PASSWORD: "${FLOWABLE_REST_ADMIN_PASSWORD}"
+      FLOWABLE_REST_APP_ADMIN_FIRST_NAME: "REST"
+      FLOWABLE_REST_APP_ADMIN_LAST_NAME: "Admin"
+      FLOWABLE_HISTORY_LEVEL: "${FLOWABLE_HISTORY_LEVEL}"
+    ports:
+      - "${FLOWABLE_SERVER_PORT}:${FLOWABLE_SERVER_PORT}"
+    depends_on:
+      flowable-rest-database:
+        condition: service_started
+    healthcheck:
+      test: curl --fail --silent -u "$$FLOWABLE_REST_APP_ADMIN_USER_ID:$$FLOWABLE_REST_APP_ADMIN_PASSWORD" "http://localhost:$$SERVER_PORT/flowable-rest/service/management/engine" | grep version || exit 1
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
+    networks:
+      - flowset-control-platform-net
+
+  flowable-rest-database: # PostgresQL database used by Flowable REST
+    image: postgres:16.3
+    container_name: flowable-rest-database
+    ports:
+      - "5434:5432"
+    environment:
+      - POSTGRES_USER=${FLOWABLE_DB_USERNAME}
+      - POSTGRES_PASSWORD=${FLOWABLE_DB_PASSWORD}
+      - POSTGRES_DB=${FLOWABLE_DB_NAME}
+    volumes:
+      - flowable-rest-database_data:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    networks:
+      - flowset-control-platform-net
+
+volumes:
+  flowset-control-database_data:
+  flowable-rest-database_data:
+
+networks:
+  flowset-control-platform-net:
+    driver: bridge
