@@ -24,6 +24,7 @@ import io.flowset.control.service.decisioninstance.impl.Camunda7DecisionInstance
 import io.flowset.control.service.decisioninstance.impl.NoopDecisionInstanceServiceImpl;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.deployment.impl.Camunda7DeploymentServiceImpl;
+import io.flowset.control.service.deployment.impl.FlowableDeploymentServiceImpl;
 import io.flowset.control.service.deployment.impl.NoopDeploymentServiceImpl;
 import io.flowset.control.service.engine.impl.Camunda7EngineConnectionProvider;
 import io.flowset.control.service.engine.impl.FlowableEngineConnectionProvider;
@@ -349,8 +350,8 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
     }
 
     @Test
-    @DisplayName("Flowable connection provider, process definition service and remaining noop services returned")
-    void givenSelectedFlowableEngine_whenGetServices_thenFlowableProcessDefinitionAndOtherNoopServicesReturned() {
+    @DisplayName("Flowable connection provider, deployment and process definition services and remaining noop services returned")
+    void givenSelectedFlowableEngine_whenGetServices_thenFlowableServicesAndOtherNoopServicesReturned() {
         //given
         BpmEngine engine = controlTestDataCreator.createRandomBpmEngine("Flowable", true);
         engine.setType(EngineType.FLOWABLE);
@@ -366,7 +367,8 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
                 .isInstanceOf(NoopDecisionDefinitionServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDecisionInstanceService())
                 .isInstanceOf(NoopDecisionInstanceServiceImpl.class);
-        assertThat(engineOperationServiceProvider.getDeploymentService()).isInstanceOf(NoopDeploymentServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getDeploymentService())
+                .isInstanceOf(FlowableDeploymentServiceImpl.class);
         assertThat(engineOperationServiceProvider.getExternalTaskService())
                 .isInstanceOf(NoopExternalTaskServiceImpl.class);
         assertThat(engineOperationServiceProvider.getIncidentService()).isInstanceOf(NoopIncidentServiceImpl.class);

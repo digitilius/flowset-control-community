@@ -20,8 +20,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,13 +77,164 @@ class FlowableProcessApiClientContractTest {
             write(exchange, 404, "{\"message\":\"Not found\"}");
         });
 
-        FlowableDataResponse<FlowableDeployment> page = client().listDeployments(0, 1, "deploymentTime", "desc").getBody();
+        FlowableDataResponse<FlowableDeployment> page = client().listDeployments(
+                0, 1, "deploymentTime", "desc", null, null, null).getBody();
 
         assertThat(query.get()).contains("start=0", "size=1", "sort=deploymentTime", "order=desc");
         assertThat(page).isNotNull();
         assertThat(page.getTotal()).isEqualTo(1);
         assertThat(page.getData()).hasSize(1);
         assertThat(page.getData().get(0).getDeploymentTime()).isEqualTo("2010-10-13T14:54:26.750+0000");
+    }
+
+    @Test
+    @DisplayName("Deployment query sends filters, tenant and withoutTenantId")
+    void givenDeploymentQuery_whenListDeployments_thenQueryEncodedAndResponseMapped() throws IOException {
+        AtomicReference<String> query = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            query.set(exchange.getRequestURI().getRawQuery());
+            if ("/repository/deployments".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"d1","name":"Approval","deploymentTime":"2010-10-13T14:54:26.750+0000","category":"finance","url":"http://localhost/process-api/repository/deployments/d1","tenantId":"tenant-a"}],"total":1,"start":0,"sort":"name","order":"desc","size":10}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableDataResponse<FlowableDeployment> page = client().listDeployments(
+                0, 10, "name", "desc", "%Approval%", "tenant-a", true).getBody();
+
+        assertThat(query.get()).contains("start=0", "size=10", "sort=name", "order=desc",
+                "nameLike=%25Approval%25", "tenantId=tenant-a", "withoutTenantId=true");
+        assertThat(page).isNotNull();
+        assertThat(page.getTotal()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
+        FlowableDeployment deployment = page.getData().getFirst();
+        assertThat(deployment.getId()).isEqualTo("d1");
+        assertThat(deployment.getName()).isEqualTo("Approval");
+        assertThat(deployment.getDeploymentTime()).isEqualTo("2010-10-13T14:54:26.750+0000");
+        assertThat(deployment.getCategory()).isEqualTo("finance");
+        assertThat(deployment.getUrl()).endsWith("/repository/deployments/d1");
+        assertThat(deployment.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Null optional deployment parameters are omitted")
+    void givenOptionalDeploymentParametersAbsent_whenListDeployments_thenParametersOmitted() throws IOException {
+        AtomicReference<String> query = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            query.set(exchange.getRequestURI().getRawQuery());
+            write(exchange, 200, "{\"data\":[],\"total\":0,\"start\":0,\"size\":0}");
+        });
+
+        client().listDeployments(0, 1, null, null, null, null, null);
+
+        assertThat(query.get()).contains("start=0", "size=1")
+                .doesNotContain("sort=", "order=", "nameLike=", "tenantId=", "withoutTenantId=");
+    }
+
+    @Test
+    @DisplayName("Single deployment is fetched by id")
+    void givenDeploymentId_whenGetDeployment_thenPathMapped() throws IOException {
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            write(exchange, 200, "{\"id\":\"d1\",\"name\":\"Approval\",\"tenantId\":\"tenant-a\"}");
+        });
+
+        FlowableDeployment deployment = client().getDeployment("d1").getBody();
+
+        assertThat(rawPath.get()).isEqualTo("/repository/deployments/d1");
+        assertThat(deployment).isNotNull();
+        assertThat(deployment.getId()).isEqualTo("d1");
+        assertThat(deployment.getName()).isEqualTo("Approval");
+        assertThat(deployment.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Missing deployment returns structured not-found details")
+    void givenDeploymentId_whenGetDeployment_thenNotFoundDetailsCarried() throws IOException {
+        server = server((exchange, path) -> write(exchange, 404,
+                "{\"message\":\"Not found\",\"exception\":\"Could not find a deployment with id 'missing'.\"}"));
+
+        assertThatThrownBy(() -> client().getDeployment("missing"))
+                .isInstanceOfSatisfying(RemoteProcessEngineException.class, exception -> {
+                    assertThat(exception.getEngineExceptionType()).isEqualTo("Not found");
+                    assertThat(exception.getResponseMessage()).contains("Could not find");
+                });
+    }
+
+    @Test
+    @DisplayName("Deployment resources are decoded from a raw JSON array")
+    void givenDeployment_whenGetDeploymentResources_thenListDecodedFromJsonArray() throws IOException {
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        String body = """
+                [{"id":"diagrams/process.bpmn","url":"http://localhost/process-api/repository/deployments/d1/resources/diagrams/process.bpmn","contentUrl":"http://localhost/process-api/repository/deployments/d1/resourcedata/diagrams/process.bpmn","mediaType":"text/xml","type":"processDefinition"}]
+                """;
+        server = server((exchange, path) -> {
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            write(exchange, 200, body);
+        });
+
+        List<FlowableDeploymentResource> resources = client().getDeploymentResources("d1").getBody();
+
+        assertThat(rawPath.get()).isEqualTo("/repository/deployments/d1/resources");
+        assertThat(resources).isNotNull();
+        assertThat(resources).hasSize(1);
+        FlowableDeploymentResource resource = resources.getFirst();
+        assertThat(resource.getId()).isEqualTo("diagrams/process.bpmn");
+        assertThat(resource.getUrl()).endsWith("/resources/diagrams/process.bpmn");
+        assertThat(resource.getContentUrl()).endsWith("/resourcedata/diagrams/process.bpmn");
+        assertThat(resource.getMediaType()).isEqualTo("text/xml");
+        assertThat(resource.getType()).isEqualTo("processDefinition");
+    }
+
+    @Test
+    @DisplayName("Resource name with slash, space and plus stays one encoded path segment and bytes are unchanged")
+    void givenResourceNameWithSlashAndSpecialCharacters_whenGetDeploymentResourceData_thenSingleEncodedPathSegmentAndBytesReturned()
+            throws IOException {
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        byte[] bytes = new byte[]{0, 1, 2, 65, 66, 67, (byte) 255};
+        server = server((exchange, path) -> {
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            exchange.getResponseHeaders().add("Content-Type", "application/octet-stream");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+
+        URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort()
+                + "/repository/deployments/d1/resourcedata/diagrams%2Fmy%20process%2Bfinal.bpmn");
+        byte[] result = client().getDeploymentResourceData(uri).getBody();
+
+        assertThat(rawPath.get()).isEqualTo(
+                "/repository/deployments/d1/resourcedata/diagrams%2Fmy%20process%2Bfinal.bpmn");
+        assertThat(rawPath.get()).doesNotContain("%252F", "%2520", "%252B");
+        assertThat(rawPath.get().substring("/repository/deployments/d1/resourcedata/".length()))
+                .doesNotContain("/");
+        assertThat(result).containsExactly(bytes);
+    }
+
+    @Test
+    @DisplayName("Plain resource name reaches resourcedata path and bytes are returned unchanged")
+    void givenPlainResourceName_whenGetDeploymentResourceData_thenPathSegmentAndBytesReturned() throws IOException {
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        byte[] bytes = "<definitions/>".getBytes(StandardCharsets.UTF_8);
+        server = server((exchange, path) -> {
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            exchange.getResponseHeaders().add("Content-Type", "text/xml");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+
+        URI uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort()
+                + "/repository/deployments/d1/resourcedata/process.bpmn");
+        byte[] result = client().getDeploymentResourceData(uri).getBody();
+
+        assertThat(rawPath.get()).isEqualTo("/repository/deployments/d1/resourcedata/process.bpmn");
+        assertThat(result).containsExactly(bytes);
     }
 
     @Test
@@ -207,6 +360,9 @@ class FlowableProcessApiClientContractTest {
                 .decoder(new ResponseEntityDecoder((response, type) -> {
                     if (type == String.class) {
                         return new String(response.body().asInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                    }
+                    if (type == byte[].class) {
+                        return response.body().asInputStream().readAllBytes();
                     }
                     return jsonMapper.readValue(response.body().asInputStream(), jsonMapper.constructType(type));
                 }))

@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
+import java.net.URI;
+import java.util.List;
+
 /**
  * Thin client of the Flowable Process API. Paths are relative to the engine base URL, which already contains the
  * servlet prefix ({@code /process-api} on digitilius/flowable-engine, {@code /flowable-rest/service} on
@@ -33,7 +36,26 @@ public interface FlowableProcessApiClient {
             @RequestParam(value = "start", required = false) Integer start,
             @RequestParam(value = "size", required = false) Integer size,
             @RequestParam(value = "sort", required = false) String sort,
-            @RequestParam(value = "order", required = false) String order);
+            @RequestParam(value = "order", required = false) String order,
+            @RequestParam(value = "nameLike", required = false) String nameLike,
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "withoutTenantId", required = false) Boolean withoutTenantId);
+
+    @GetMapping(value = "/repository/deployments/{deploymentId}", produces = "application/json")
+    ResponseEntity<FlowableDeployment> getDeployment(
+            @PathVariable("deploymentId") String deploymentId);
+
+    @GetMapping(value = "/repository/deployments/{deploymentId}/resources", produces = "application/json")
+    ResponseEntity<List<FlowableDeploymentResource>> getDeploymentResources(
+            @PathVariable("deploymentId") String deploymentId);
+
+    /**
+     * Downloads resource data. The parameter is a full absolute URI with the resource name already percent-encoded as
+     * one path segment: Spring Cloud's {@code SpringMvcContract} does not process Feign's {@code @Param} and expands
+     * path variables through Feign's URI template, which decodes {@code %2F} back to {@code /} by default.
+     */
+    @GetMapping
+    ResponseEntity<byte[]> getDeploymentResourceData(URI resourceDataUri);
 
     /**
      * One page of process definitions. {@code size} must be set to avoid Flowable's default ten-row page.

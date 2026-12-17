@@ -24,6 +24,7 @@ import io.flowset.control.service.decisioninstance.impl.Camunda7DecisionInstance
 import io.flowset.control.service.decisioninstance.impl.NoopDecisionInstanceServiceImpl;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.deployment.impl.Camunda7DeploymentServiceImpl;
+import io.flowset.control.service.deployment.impl.FlowableDeploymentServiceImpl;
 import io.flowset.control.service.deployment.impl.NoopDeploymentServiceImpl;
 import io.flowset.control.service.engine.impl.Camunda7EngineConnectionProvider;
 import io.flowset.control.service.engine.impl.FlowableEngineConnectionProvider;
@@ -192,10 +193,10 @@ public class EngineOperationServiceProvider {
     }
 
     /**
-     * Registers Flowable. The connection provider and read-only process-definition service talk to the engine.
-     * Every other service is the {@code Noop} implementation, so a screen that reaches it gets an empty result
-     * instead of {@link IllegalStateException}. Camunda-only actions and tabs stay hidden because Flowable is not
-     * Camunda 7-compatible.
+     * Registers Flowable. The connection provider and read-only deployment and process-definition services talk to
+     * the engine. Every other service is the {@code Noop} implementation, so a screen that reaches it gets an empty
+     * result instead of {@link IllegalStateException}. Camunda-only actions and tabs stay hidden because Flowable is
+     * not Camunda 7-compatible.
      */
     protected void initFlowableServices() {
         EngineType key = EngineType.FLOWABLE;
@@ -205,7 +206,7 @@ public class EngineOperationServiceProvider {
         dashboardServiceMap.put(key, applicationContext.getBean(NoopDashboardServiceImpl.class));
         decisionDefinitionServiceMap.put(key, applicationContext.getBean(NoopDecisionDefinitionServiceImpl.class));
         decisionInstanceServiceMap.put(key, applicationContext.getBean(NoopDecisionInstanceServiceImpl.class));
-        deploymentServiceMap.put(key, applicationContext.getBean(NoopDeploymentServiceImpl.class));
+        deploymentServiceMap.put(key, applicationContext.getBean(FlowableDeploymentServiceImpl.class));
         externalTaskServiceMap.put(key, applicationContext.getBean(NoopExternalTaskServiceImpl.class));
         incidentServiceMap.put(key, applicationContext.getBean(NoopIncidentServiceImpl.class));
         jobServiceMap.put(key, applicationContext.getBean(NoopJobServiceImpl.class));
