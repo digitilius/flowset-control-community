@@ -41,6 +41,83 @@ public enum EngineType implements EnumClass<String> {
         return family == EngineFamily.CAMUNDA_7;
     }
 
+    /**
+     * Deployment upload and BPMN process-definition deploy actions (Phase 3–4).
+     */
+    public boolean supportsDeploymentUpload() {
+        return family == EngineFamily.CAMUNDA_7 || family == EngineFamily.FLOWABLE;
+    }
+
+    /**
+     * Process-definition version delete actions (Phase 4b).
+     */
+    public boolean supportsProcessDefinitionDelete() {
+        return supportsDeploymentUpload();
+    }
+
+    /**
+     * Camunda duplicate filtering on deployment ({@code skipUnchangedResources}); not supported by Flowable.
+     */
+    public boolean supportsCamundaDeploymentDuplicateFiltering() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * {@code skipCustomListeners} / {@code skipIoMappings} on deployment delete (Camunda REST only).
+     */
+    public boolean supportsCamundaDeploymentDeleteSkipFlags() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * {@code skipCustomListeners}, {@code skipIoMappings}, {@code skipSubprocesses} on process-instance termination.
+     */
+    public boolean supportsCamundaProcessInstanceTerminateSkipFlags() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * DMN decision-definition deploy (Phase 6).
+     */
+    public boolean supportsDecisionDefinitionDeploy() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Job activate/suspend/retry UI (Phase 5).
+     */
+    public boolean supportsJobManagementUi() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * External-task retry UI and runtime external-tasks tab (Phase 7).
+     */
+    public boolean supportsExternalTaskUi() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Incident history, runtime incidents tab, and terminate-reason incident grid (Phase 5).
+     */
+    public boolean supportsIncidentUi() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Dashboard card combining running instances with open incidents (Phase 5).
+     */
+    public boolean supportsDashboardIncidentsCard() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Called-element binding version columns on process-definition detail tabs (Camunda-specific metadata).
+     */
+    public boolean supportsCalledElementBindingVersionUi() {
+        return isCamunda7Compatible();
+    }
+
     @Nullable
     public static EngineType fromId(String id) {
         for (EngineType at : EngineType.values()) {

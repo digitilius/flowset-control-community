@@ -12,6 +12,8 @@ import io.flowset.control.action.batch.ViewBatchAction;
 import io.jmix.flowui.fragment.Fragment;
 import io.jmix.flowui.fragment.FragmentDescriptor;
 import io.jmix.flowui.view.ViewComponent;
+import org.apache.commons.lang3.StringUtils;
+import org.jspecify.annotations.Nullable;
 
 @FragmentDescriptor("batch-notification-content-fragment.xml")
 public class BatchNotificationContentFragment extends Fragment<VerticalLayout> {
@@ -28,8 +30,8 @@ public class BatchNotificationContentFragment extends Fragment<VerticalLayout> {
         titleText.setText(title);
     }
 
-    public void setBatchId(String batchId) {
+    public void setBatchId(@Nullable String batchId) {
         openBatchAction.setBatchId(batchId);
-        batchMessageBox.setVisible(openBatchAction.isVisible());
+        batchMessageBox.setVisible(StringUtils.isNotBlank(batchId) && openBatchAction.isVisible());
     }
 }

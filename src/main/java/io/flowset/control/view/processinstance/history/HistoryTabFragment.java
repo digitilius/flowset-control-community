@@ -213,7 +213,7 @@ public class HistoryTabFragment extends Fragment<JmixTabSheet> {
     protected List<HistoryTabType> resolveTabTypes(@Nullable EngineType engineType) {
         List<HistoryTabType> types = new ArrayList<>(List.of(HistoryTabType.ACTIVITIES, HistoryTabType.USER_TASKS,
                 HistoryTabType.VARIABLES));
-        if (engineType == null || engineType.isCamunda7Compatible()) {
+        if (engineType == null || engineType.supportsIncidentUi()) {
             types.add(HistoryTabType.INCIDENTS);
         }
         types.add(HistoryTabType.DECISIONS);

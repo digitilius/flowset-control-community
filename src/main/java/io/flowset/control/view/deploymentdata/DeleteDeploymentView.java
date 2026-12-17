@@ -19,8 +19,10 @@ import io.jmix.flowui.view.Subscribe;
 import io.jmix.flowui.view.ViewComponent;
 import io.jmix.flowui.view.ViewController;
 import io.jmix.flowui.view.ViewDescriptor;
+import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.exception.RemoteProcessEngineException;
 import io.flowset.control.service.deployment.DeploymentService;
+import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.processinstance.ProcessInstanceService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.BooleanUtils;
@@ -39,6 +41,8 @@ public class DeleteDeploymentView extends StandardView {
     private ProcessInstanceService processInstanceService;
     @Autowired
     private DeploymentService deploymentService;
+    @Autowired
+    private EngineService engineService;
 
     @ViewComponent
     protected Icon allInstancesContextHelp;
@@ -50,6 +54,10 @@ public class DeleteDeploymentView extends StandardView {
     private JmixCheckbox skipCustomListenersCheckBox;
     @ViewComponent
     private JmixCheckbox skipIOMappingsCheckBox;
+    @ViewComponent
+    private Icon customListenersContextHelp;
+    @ViewComponent
+    private Icon skipIOMappingsContextHelp;
 
     protected String deploymentId;
 
@@ -74,6 +82,16 @@ public class DeleteDeploymentView extends StandardView {
             allInstancesContextHelp.setTooltipText(messageBundle.getMessage("deleteAllRunningInstances.tooltip"));
         }
         deleteProcessInstancesCheckBox.setEnabled(countByDeploymentId == 0);
+        applyDeploymentDeleteSkipFlagVisibility();
+    }
+
+    protected void applyDeploymentDeleteSkipFlagVisibility() {
+        EngineType engineType = engineService.getSelectedEngineType();
+        boolean skipFlagsAvailable = engineType == null || engineType.supportsCamundaDeploymentDeleteSkipFlags();
+        skipCustomListenersCheckBox.setVisible(skipFlagsAvailable);
+        skipIOMappingsCheckBox.setVisible(skipFlagsAvailable);
+        customListenersContextHelp.setVisible(skipFlagsAvailable);
+        skipIOMappingsContextHelp.setVisible(skipFlagsAvailable);
     }
 
     @Subscribe("okBtn")

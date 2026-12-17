@@ -161,8 +161,8 @@ public class DashboardFragment extends Fragment<VerticalLayout> {
         BpmEngine selectedEngine = selectedEngineDc.getItemOrNull();
         EngineType selectedEngineType = selectedEngine != null ? selectedEngine.getType() : null;
 
-        boolean camunda7Selected = selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
-        runningInstancesAndIncidentsCard.setVisible(camunda7Selected);
+        boolean incidentsCardAvailable = selectedEngineType == null || selectedEngineType.supportsDashboardIncidentsCard();
+        runningInstancesAndIncidentsCard.setVisible(incidentsCardAvailable);
     }
 
     public void setLoading() {

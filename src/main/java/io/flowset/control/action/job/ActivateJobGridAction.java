@@ -101,6 +101,6 @@ public class ActivateJobGridAction extends ListDataComponentAction<ActivateJobGr
 
     protected boolean isAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
+        return selectedEngineType == null || selectedEngineType.supportsJobManagementUi();
     }
 }

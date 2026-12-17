@@ -80,6 +80,6 @@ public class ProcessInstanceTerminateView extends StandardView {
 
     protected boolean isSkipOptionsAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.isCamunda7Compatible();
+        return selectedEngineType == null || selectedEngineType.supportsCamundaProcessInstanceTerminateSkipFlags();
     }
 }

@@ -1,9 +1,8 @@
 package io.flowset.control.view.processinstance;
 
 
-import com.vaadin.flow.component.notification.Notification;
 import io.flowset.control.entity.batch.BatchData;
-import io.flowset.control.view.batch.notification.BatchNotificationContentFragment;
+import io.flowset.control.view.batch.notification.BatchOperationNotificationSupport;
 import io.jmix.flowui.Fragments;
 import io.jmix.flowui.Notifications;
 import io.jmix.flowui.kit.action.ActionPerformedEvent;
@@ -49,14 +48,8 @@ public class BulkActivateProcessInstanceView extends StandardView {
     }
 
     protected void showBatchNotification(@Nullable BatchData batchData) {
-        BatchNotificationContentFragment batchNotificationContent = fragments.create(this, BatchNotificationContentFragment.class);
-        batchNotificationContent.setBatchId(batchData != null ? batchData.getId() : null);
-        batchNotificationContent.setTitle(messageBundle.getMessage("bulkActivateProcessInstancesStarted"));
-
-        Notification notification = notifications.create(batchNotificationContent.getContent())
-                .withCloseable(true)
-                .build();
-        notification.setDuration(BatchNotificationContentFragment.DEFAULT_DURATION);
-        notification.open();
+        BatchOperationNotificationSupport.showBulkOperationResult(notifications, fragments, this, batchData,
+                messageBundle.getMessage("bulkActivateProcessInstancesStarted"),
+                messageBundle.getMessage("bulkActivateProcessInstancesCompleted"));
     }
 }
