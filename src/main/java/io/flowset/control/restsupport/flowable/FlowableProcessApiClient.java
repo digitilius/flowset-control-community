@@ -115,6 +115,24 @@ public interface FlowableProcessApiClient {
      * One page of runtime process instances. This is the query endpoint, not {@code /runtime/process-instances}, which
      * starts a process. {@code size} must be set because Flowable defaults to ten rows.
      */
+    @PostMapping(value = "/runtime/process-instances",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableProcessInstance> createProcessInstance(
+            @RequestBody FlowableProcessInstanceCreateRequest request);
+
+    @PutMapping(value = "/runtime/process-instances/{processInstanceId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableProcessInstance> updateProcessInstance(
+            @PathVariable("processInstanceId") String processInstanceId,
+            @RequestBody FlowableProcessInstanceActionRequest request);
+
+    @DeleteMapping("/runtime/process-instances/{processInstanceId}")
+    ResponseEntity<Void> deleteProcessInstance(
+            @PathVariable("processInstanceId") String processInstanceId,
+            @RequestParam(value = "deleteReason", required = false) String deleteReason);
+
     @PostMapping(value = "/query/process-instances", consumes = "application/json", produces = "application/json")
     ResponseEntity<FlowableDataResponse<FlowableProcessInstance>> queryProcessInstances(
             @RequestBody FlowableProcessInstanceQueryRequest queryRequest,

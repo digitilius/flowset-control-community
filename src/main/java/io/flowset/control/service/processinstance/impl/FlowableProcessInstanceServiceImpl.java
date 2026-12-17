@@ -28,8 +28,12 @@ import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstanceQu
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstance;
+import io.flowset.control.restsupport.flowable.FlowableProcessInstanceActionRequest;
+import io.flowset.control.restsupport.flowable.FlowableProcessInstanceCreateRequest;
 import io.flowset.control.restsupport.flowable.FlowableProcessInstanceQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
+import io.flowset.control.restsupport.flowable.FlowableRestVariable;
+import io.flowset.control.service.variable.FlowableVariableUtils;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineServiceDelegate;
 import io.flowset.control.service.engine.EngineTenantProvider;
@@ -63,8 +67,8 @@ import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
  * Flowable process-instance adapter. Runtime reads use the runtime query endpoint, historic reads use the historic
- * query/detail endpoints. Flowable has no incidents resource and resolves no tenant for an empty tenant id. Write
- * operations are implemented in phase 4.
+ * query/detail endpoints. Flowable has no incidents resource and resolves no tenant for an empty tenant id. Bulk
+ * suspend, activate, and terminate have no batch API and run synchronously without returning a batch id.
  */
 @EngineServiceDelegate
 @Service("control_FlowableProcessInstanceService")
@@ -73,8 +77,8 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
 
     protected static final int UNPAGED_PAGE_SIZE = 500;
     protected static final int SUSPENDED_LOOKUP_CHUNK_SIZE = 500;
-    protected static final String PHASE_4_WRITE_MESSAGE =
-            "Flowable process instance write operations are implemented in phase 4";
+    protected static final String ACTION_ACTIVATE = "activate";
+    protected static final String ACTION_SUSPEND = "suspend";
     protected static final Map<String, String> RUNTIME_SORT_PROPERTIES = Map.of(
             "id", "id",
             "instanceId", "id",
@@ -339,40 +343,237 @@ public class FlowableProcessInstanceServiceImpl implements ProcessInstanceServic
     public ProcessInstanceData startProcessByDefinitionId(String processDefinitionId,
                                                           Collection<VariableInstanceData> variableInstances,
                                                           @Nullable String businessKey) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            FlowableProcessInstanceCreateRequest request = new FlowableProcessInstanceCreateRequest();
+            request.setProcessDefinitionId(processDefinitionId);
+            if (StringUtils.isNotBlank(businessKey)) {
+                request.setBusinessKey(businessKey);
+            }
+            List<FlowableRestVariable> variables = FlowableVariableUtils.createRestVariables(variableInstances);
+            if (!variables.isEmpty()) {
+                request.setVariables(variables);
+            }
+
+            FlowableProcessApiClient client = createClient();
+            ResponseEntity<FlowableProcessInstance> response = client.createProcessInstance(request);
+            FlowableProcessInstance body = response != null ? response.getBody() : null;
+            if (response == null || response.getStatusCode() == null || !response.getStatusCode().is2xxSuccessful()
+                    || body == null) {
+                throw new IllegalStateException("Unable to start process by definition id '" + processDefinitionId
+                        + "' because the engine returned no process instance");
+            }
+            return processInstanceMapper.toProcessInstanceData(body);
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to start process by definition id '{}' because BPM engine not selected",
+                        processDefinitionId);
+                return null;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to start process by definition id '{}' because of connection error: {}",
+                        processDefinitionId, e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void suspendById(String processInstanceId) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            changeProcessInstanceStateById(createClient(), processInstanceId, ACTION_SUSPEND);
+        } catch (Exception e) {
+            handleWriteException(e, "suspend", processInstanceId);
+        }
     }
 
     @Override
     public void activateById(String processInstanceId) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            changeProcessInstanceStateById(createClient(), processInstanceId, ACTION_ACTIVATE);
+        } catch (Exception e) {
+            handleWriteException(e, "activate", processInstanceId);
+        }
     }
 
     @Override
     public void terminateById(String processInstanceId) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            createClient().deleteProcessInstance(processInstanceId, null);
+        } catch (Exception e) {
+            handleWriteException(e, "terminate", processInstanceId);
+        }
     }
 
     @Nullable
     @Override
     public BatchData terminateByIdsAsync(ProcessInstanceBulkTerminateContext context) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            warnUnsupportedTerminateSkipFlags(context);
+            FlowableProcessApiClient client = createClient();
+            List<String> ids = context != null ? context.getProcessInstanceIds() : null;
+            if (CollectionUtils.isEmpty(ids)) {
+                return null;
+            }
+            String deleteReason = context != null ? textFilter(context.getReason()) : null;
+            for (String processInstanceId : ids) {
+                if (StringUtils.isBlank(processInstanceId)) {
+                    continue;
+                }
+                try {
+                    client.deleteProcessInstance(processInstanceId, deleteReason);
+                } catch (RuntimeException e) {
+                    if (isNotFound(e)) {
+                        log.debug("Process instance '{}' was not found while bulk terminating; skipping",
+                                processInstanceId);
+                        continue;
+                    }
+                    throw e;
+                }
+            }
+            return null;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to terminate process instances by ids because BPM engine not selected");
+                return null;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to terminate process instances because of connection error: {}", e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Nullable
     @Override
     public BatchData activateByIdsAsync(List<String> processInstancesIds) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        return changeProcessInstanceStateByIds(processInstancesIds, ACTION_ACTIVATE);
     }
 
     @Nullable
     @Override
     public BatchData suspendByIdsAsync(List<String> processInstancesIds) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        return changeProcessInstanceStateByIds(processInstancesIds, ACTION_SUSPEND);
+    }
+
+    @Nullable
+    protected BatchData changeProcessInstanceStateByIds(@Nullable List<String> processInstanceIds, String action) {
+        try {
+            if (CollectionUtils.isEmpty(processInstanceIds)) {
+                return null;
+            }
+            FlowableProcessApiClient client = createClient();
+            for (String processInstanceId : processInstanceIds) {
+                if (StringUtils.isBlank(processInstanceId)) {
+                    continue;
+                }
+                changeProcessInstanceStateById(client, processInstanceId, action);
+            }
+            return null;
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (rootCause instanceof EngineNotSelectedException) {
+                log.warn("Unable to change process instance state by ids because BPM engine not selected");
+                return null;
+            }
+            if (isConnectionError(rootCause)) {
+                log.error("Unable to change process instance state by ids because of connection error: {}",
+                        e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
+    }
+
+    protected void changeProcessInstanceStateById(FlowableProcessApiClient client,
+                                                  String processInstanceId,
+                                                  String action) {
+        FlowableProcessInstanceActionRequest request = new FlowableProcessInstanceActionRequest();
+        request.setAction(action);
+        try {
+            client.updateProcessInstance(processInstanceId, request);
+        } catch (RuntimeException e) {
+            if (isTargetStateConflict(e, action)) {
+                log.debug("Process instance '{}' is already in target state for action '{}'", processInstanceId,
+                        action);
+                return;
+            }
+            throw e;
+        }
+    }
+
+    protected void warnUnsupportedTerminateSkipFlags(@Nullable ProcessInstanceBulkTerminateContext context) {
+        if (context == null) {
+            return;
+        }
+        if (Boolean.TRUE.equals(context.getSkipCustomListeners())) {
+            log.warn("Flowable does not support skipCustomListeners for process instance delete; ignoring");
+        }
+        if (Boolean.TRUE.equals(context.getSkipSubprocesses())) {
+            log.warn("Flowable does not support skipSubprocesses for process instance delete; ignoring");
+        }
+        if (Boolean.TRUE.equals(context.getSkipIoMappings())) {
+            log.warn("Flowable does not support skipIoMappings for process instance delete; ignoring");
+        }
+    }
+
+    protected void handleWriteException(Exception e, String operation, String processInstanceId) {
+        Throwable rootCause = ExceptionUtils.getRootCause(e);
+        if (rootCause instanceof EngineNotSelectedException) {
+            log.warn("Unable to {} process instance by id '{}' because BPM engine not selected", operation,
+                    processInstanceId);
+            return;
+        }
+        if (isConnectionError(rootCause)) {
+            log.error("Unable to {} process instance by id '{}' because of connection error: {}", operation,
+                    processInstanceId, e.getMessage());
+            throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+        }
+        if (e instanceof RuntimeException runtimeException) {
+            throw runtimeException;
+        }
+        throw new RuntimeException(e);
+    }
+
+    protected boolean isTargetStateConflict(Throwable error, String action) {
+        String expectedText = targetStateConflictText(action);
+        if (expectedText == null) {
+            return false;
+        }
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof RemoteProcessEngineException remoteException
+                    && StringUtils.equalsIgnoreCase(remoteException.getEngineExceptionType(), "Conflict")
+                    && StringUtils.containsIgnoreCase(remoteException.getResponseMessage(), expectedText)) {
+                return true;
+            }
+            if (current instanceof FeignException feignException && feignException.status() == 409) {
+                String body = feignException.contentUTF8();
+                if (StringUtils.containsIgnoreCase(body, expectedText)) {
+                    return true;
+                }
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return false;
+    }
+
+    @Nullable
+    protected String targetStateConflictText(String action) {
+        if (ACTION_ACTIVATE.equals(action)) {
+            return "is already active";
+        }
+        if (ACTION_SUSPEND.equals(action)) {
+            return "is already suspended";
+        }
+        return null;
     }
 
     @Override
