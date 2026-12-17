@@ -38,6 +38,7 @@ import io.flowset.control.service.incident.impl.Camunda7IncidentServiceImpl;
 import io.flowset.control.service.incident.impl.NoopIncidentServiceImpl;
 import io.flowset.control.service.job.JobService;
 import io.flowset.control.service.job.impl.Camunda7JobServiceImpl;
+import io.flowset.control.service.job.impl.FlowableJobServiceImpl;
 import io.flowset.control.service.job.impl.NoopJobServiceImpl;
 import io.flowset.control.service.processdefinition.ProcessDefinitionService;
 import io.flowset.control.service.processdefinition.impl.Camunda7ProcessDefinitionServiceImpl;
@@ -354,7 +355,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
     }
 
     @Test
-    @DisplayName("Flowable connection provider, activity, deployment, process definition, process instance, user task and variable services and remaining noop services returned")
+    @DisplayName("Flowable connection provider, activity, deployment, process definition, process instance, user task, variable and job services and remaining noop services returned")
     void givenSelectedFlowableEngine_whenGetServices_thenFlowableServicesAndOtherNoopServicesReturned() {
         //given
         BpmEngine engine = controlTestDataCreator.createRandomBpmEngine("Flowable", true);
@@ -376,7 +377,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
         assertThat(engineOperationServiceProvider.getExternalTaskService())
                 .isInstanceOf(NoopExternalTaskServiceImpl.class);
         assertThat(engineOperationServiceProvider.getIncidentService()).isInstanceOf(NoopIncidentServiceImpl.class);
-        assertThat(engineOperationServiceProvider.getJobService()).isInstanceOf(NoopJobServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getJobService()).isInstanceOf(FlowableJobServiceImpl.class);
         assertThat(engineOperationServiceProvider.getMigrationService()).isInstanceOf(NoopMigrationServiceImpl.class);
         assertThat(engineOperationServiceProvider.getProcessDefinitionService())
                 .isInstanceOf(FlowableProcessDefinitionServiceImpl.class);
