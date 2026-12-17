@@ -39,6 +39,7 @@ import io.flowset.control.service.job.impl.Camunda7JobServiceImpl;
 import io.flowset.control.service.job.impl.NoopJobServiceImpl;
 import io.flowset.control.service.processdefinition.ProcessDefinitionService;
 import io.flowset.control.service.processdefinition.impl.Camunda7ProcessDefinitionServiceImpl;
+import io.flowset.control.service.processdefinition.impl.FlowableProcessDefinitionServiceImpl;
 import io.flowset.control.service.processdefinition.impl.NoopProcessDefinitionServiceImpl;
 import io.flowset.control.service.processinstance.MigrationService;
 import io.flowset.control.service.processinstance.ProcessInstanceService;
@@ -348,8 +349,8 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
     }
 
     @Test
-    @DisplayName("Flowable connection provider and noop services returned for Flowable")
-    void givenSelectedFlowableEngine_whenGetServices_thenFlowableConnectionAndNoopServicesReturned() {
+    @DisplayName("Flowable connection provider, process definition service and remaining noop services returned")
+    void givenSelectedFlowableEngine_whenGetServices_thenFlowableProcessDefinitionAndOtherNoopServicesReturned() {
         //given
         BpmEngine engine = controlTestDataCreator.createRandomBpmEngine("Flowable", true);
         engine.setType(EngineType.FLOWABLE);
@@ -372,7 +373,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
         assertThat(engineOperationServiceProvider.getJobService()).isInstanceOf(NoopJobServiceImpl.class);
         assertThat(engineOperationServiceProvider.getMigrationService()).isInstanceOf(NoopMigrationServiceImpl.class);
         assertThat(engineOperationServiceProvider.getProcessDefinitionService())
-                .isInstanceOf(NoopProcessDefinitionServiceImpl.class);
+                .isInstanceOf(FlowableProcessDefinitionServiceImpl.class);
         assertThat(engineOperationServiceProvider.getProcessInstanceService())
                 .isInstanceOf(NoopProcessInstanceServiceImpl.class);
         assertThat(engineOperationServiceProvider.getUserTaskService()).isInstanceOf(NoopUserTaskServiceImpl.class);
