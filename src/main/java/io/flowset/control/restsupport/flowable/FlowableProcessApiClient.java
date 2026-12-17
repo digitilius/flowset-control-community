@@ -271,4 +271,70 @@ public interface FlowableProcessApiClient {
     @GetMapping("/runtime/variable-instances/{varInstanceId}/data")
     ResponseEntity<byte[]> getVariableInstanceBinary(
             @PathVariable("varInstanceId") String varInstanceId);
+
+    @PutMapping(value = "/runtime/executions/{executionId}/variables",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> upsertExecutionVariables(
+            @PathVariable("executionId") String executionId,
+            @RequestBody List<FlowableRestVariable> variables);
+
+    @PutMapping(value = "/runtime/process-instances/{processInstanceId}/variables",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> upsertProcessInstanceVariables(
+            @PathVariable("processInstanceId") String processInstanceId,
+            @RequestBody List<FlowableRestVariable> variables);
+
+    @DeleteMapping("/runtime/executions/{executionId}/variables/{variableName}")
+    ResponseEntity<Void> deleteExecutionVariable(
+            @PathVariable("executionId") String executionId,
+            @PathVariable("variableName") String variableName,
+            @RequestParam(value = "scope", required = false) String scope);
+
+    @DeleteMapping("/runtime/process-instances/{processInstanceId}/variables/{variableName}")
+    ResponseEntity<Void> deleteProcessInstanceVariable(
+            @PathVariable("processInstanceId") String processInstanceId,
+            @PathVariable("variableName") String variableName,
+            @RequestParam(value = "scope", required = false) String scope);
+
+    @PostMapping(value = "/runtime/executions/{executionId}/variables",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableRestVariable> createExecutionBinaryVariable(
+            @PathVariable("executionId") String executionId,
+            @RequestPart("name") String name,
+            @RequestPart("type") String type,
+            @RequestPart(value = "scope", required = false) String scope,
+            @RequestPart(ByteArrayMultipartFile.PART_NAME) MultipartFile file);
+
+    @PutMapping(value = "/runtime/executions/{executionId}/variables/{variableName}",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableRestVariable> updateExecutionBinaryVariable(
+            @PathVariable("executionId") String executionId,
+            @PathVariable("variableName") String variableName,
+            @RequestPart("name") String name,
+            @RequestPart("type") String type,
+            @RequestPart(value = "scope", required = false) String scope,
+            @RequestPart(ByteArrayMultipartFile.PART_NAME) MultipartFile file);
+
+    @PostMapping(value = "/runtime/process-instances/{processInstanceId}/variables",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableRestVariable> createProcessInstanceBinaryVariable(
+            @PathVariable("processInstanceId") String processInstanceId,
+            @RequestPart("name") String name,
+            @RequestPart("type") String type,
+            @RequestPart(ByteArrayMultipartFile.PART_NAME) MultipartFile file);
+
+    @PutMapping(value = "/runtime/process-instances/{processInstanceId}/variables/{variableName}",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableRestVariable> updateProcessInstanceBinaryVariable(
+            @PathVariable("processInstanceId") String processInstanceId,
+            @PathVariable("variableName") String variableName,
+            @RequestPart("name") String name,
+            @RequestPart("type") String type,
+            @RequestPart(ByteArrayMultipartFile.PART_NAME) MultipartFile file);
 }

@@ -6,6 +6,7 @@
 package io.flowset.control.restsupport.flowable;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -22,4 +23,10 @@ public class FlowableRestVariable {
     private String type;
     private Object value;
     private String valueUrl;
+
+    /**
+     * {@code local} or {@code global} when writing execution-scoped variables; omitted for process-instance writes.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String scope;
 }
