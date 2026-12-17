@@ -25,9 +25,36 @@
 - **Instance Management:** Manage process instances currently running on the BPM engine.
 - **User Task Management:** View user tasks with the ability to reassign them.
 
-> [!NOTE]
-> Currently, Camunda 7, Operaton, and other BPM engines compatible with the Camunda Rest API are supported.
-> Flowable (BPMN Process API) can be added as a connection. Process administration for Flowable is not available yet.
+### Supported BPM engines
+
+Flowset Control Community can connect to multiple engine families:
+
+| Family | Engine types | REST API |
+|--------|----------------|----------|
+| Camunda 7–compatible | Camunda 7, Operaton, Fluxnova, CIB seven | Camunda 7 `engine-rest` |
+| Flowable | Flowable (OSS **8.0.0** BPMN) | Flowable Process API |
+
+**Camunda 7–compatible engines** support the full community feature set, including DMN (decision definitions and instances), external tasks, batch operations, and migration where the engine exposes them.
+
+**Flowable** (BPMN Process API) supports:
+
+- **Deployments** and **process definitions** — view, BPMN diagram/XML, suspend, activate, delete
+- **Process instances** — start, view, suspend, activate, terminate
+- **User tasks** — view, assign, unassign, complete
+- **Variables** — runtime and historic, create, update, binary upload/download, delete
+- **Activities** — runtime and historic activity instances on process instances
+- **Jobs** — executable, timer, suspended, and dead-letter jobs (view and retry)
+- **Runtime incidents** — dead-letter jobs with stack traces; retry via move back to the executable queue (engine default retry count)
+- **Dashboard** — statistics and the incidents card
+
+The following are **not** enabled for Flowable yet (DMN for Flowable is planned later): decision definitions/instances, external tasks, batch operations, and migration. Camunda-only deployment and termination options (for example skip listeners / IO mappings) are hidden for Flowable connections.
+
+**Connecting to Flowable:** In **BPM engines**, choose engine type **Flowable** and set the **Base URL** to the Process API root:
+
+- [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable 8): `http://localhost:8080/process-api` when started with `./gradlew bootRun`, or `http://127.0.0.1:8085/process-api` with its Docker Compose stack
+- Official REST WAR (`flowable/flowable-rest`): `http://localhost:8080/flowable-rest/service` (see [docker-compose/docker-compose-flowable.yaml](docker-compose/docker-compose-flowable.yaml))
+
+Enable **HTTP Basic** authentication with an administrator account that can call `GET /management/**` (required for the connection version check). On digitilius/flowable-engine use `ENGINE_ADMIN_USER` / `ENGINE_ADMIN_PASSWORD`; the application account cannot access `/management/**`. Configure the engine history level to **`audit`** or **`full`** so historic process instances, tasks, activities, and variables are available in the UI.
 
 Flowset Control Community is built using the open-source [Jmix](https://www.jmix.io) framework.
 
@@ -120,12 +147,7 @@ To add a connection to a running BPM engine, follow these steps:
    You can then configure the credentials needed for this connection.
 5. Click the **OK** button to save the connection.
 
-   For Flowable, choose the engine type **Flowable** and set the base URL to the Process API root. For
-   [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) that is `http://localhost:8080/process-api`
-   when the service is started with `./gradlew bootRun`, or `http://127.0.0.1:8085/process-api` when it is started
-   with Docker Compose. Enable HTTP Basic and use the administrator account (`ENGINE_ADMIN_USER` /
-   `ENGINE_ADMIN_PASSWORD`): the version check calls `GET /management/engine`, which that service allows only for the
-   administrator. The application account can call the rest of `/process-api` but receives 403 on `/management/**`.
+   For **Flowable**, set engine type to **Flowable**, use a Process API base URL as described in [Supported BPM engines](#supported-bpm-engines), enable HTTP Basic, and use credentials with access to `/management/**`. Inside the Docker Compose stack, use `http://flowable-rest:8080/flowable-rest/service` with the admin user from [docker-compose/.env](docker-compose/.env).
 
 ![engine-list-view.png](img/engine-list-view.png)
 

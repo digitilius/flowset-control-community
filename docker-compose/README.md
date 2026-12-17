@@ -7,12 +7,19 @@ The following Docker Compose files are provided:
     - **Flowset Control**
     - PostgresQL which is used by **Flowset Control**
 
-   **Note:** This Docker Compose is suitable for cases when you need to connect to already running external Operaton engines.
+   **Note:** This Docker Compose is suitable when you need to connect to already running external BPM engines (Operaton, Flowable, and others).
 2. [docker-compose-full.yaml](docker-compose-full.yaml) which contains these components:
     - **Flowset Control**
     - PostgresQL which is used by **Flowset Control**
     - Operaton as the external BPM engine - an engine that runs on the `8082` port by default.
     - PostgresQL which is used by Operaton
+3. [docker-compose-flowable.yaml](docker-compose-flowable.yaml) which contains these components:
+    - **Flowset Control**
+    - PostgresQL which is used by **Flowset Control**
+    - **Flowable REST** (`flowable/flowable-rest`) on port `8080` by default (Process API root: `http://<host>:8080/flowable-rest/service`)
+    - PostgresQL which is used by Flowable REST (host port `5434`)
+
+   **External Flowable 8 engine:** To use [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable OSS 8.0.0, `/process-api`) instead of the bundled `flowable-rest` image, run `docker-compose-core.yaml` (or start Flowset Control from sources) and point a **Flowable** connection at your engine, for example `http://host.docker.internal:8080/process-api` or `http://127.0.0.1:8085/process-api`, with HTTP Basic admin credentials and history level `audit` or `full`.
 
 ## Running using Docker Compose
 
@@ -49,18 +56,41 @@ The following Docker Compose files are provided:
       ```shell
       docker container ls -f "name=flowset-control-app" -f "name=flowset-control-database" -f "name=operaton-bpm-platform" -f "name=operaton-bpm-platform-database"
       ```
+    - **Flowset Control + Flowable REST:** If you want Flowset Control with a local Flowable engine, use
+      ```shell
+      docker compose -f docker-compose-flowable.yaml up -d
+      ```
+      To check container statuses:
+      ```shell
+      docker container ls -f "name=flowset-control-app" -f "name=flowset-control-database" -f "name=flowable-rest" -f "name=flowable-rest-database"
+      ```
+      Flowable REST Swagger UI: [http://localhost:8080/flowable-rest/docs/](http://localhost:8080/flowable-rest/docs/) (default admin `rest-admin` / `test` from [.env](.env)).
+
 6. Open Flowset Control in your browser using the link [http://localhost:8081](http://localhost:8081) and login as `admin/admin`.
-7. Configure your first connection to the Operaton engine. 
-   
-   If you are running Operaton using `docker-compose-full.yaml`, enter the following data:
+7. Configure your first connection to the BPM engine.
+
+   **Operaton** (`docker-compose-full.yaml`):
+
+   - **Engine type:** Operaton (or Camunda 7–compatible)
    - **Name**: any short name for the configuring engine, e.g. `Dev stand`
    - **Base URL**: `http://operaton-bpm-platform:8082/engine-rest`
    - **Authentication**: Enabled
    - **Authentication type**: Basic
    - **Username:** `admin`
    - **Password:** `admin`
-8. Click the **Test connection** to check that values are correct and the BPM engine is available.
-9. Save the Operaton connection configuration.
+
+   **Flowable REST** (`docker-compose-flowable.yaml`):
+
+   - **Engine type:** Flowable
+   - **Name**: e.g. `Local Flowable`
+   - **Base URL**: `http://flowable-rest:8080/flowable-rest/service`
+   - **Authentication**: Enabled
+   - **Authentication type**: Basic
+   - **Username:** `rest-admin` (or the value of `FLOWABLE_REST_ADMIN_USERNAME` in `.env`)
+   - **Password:** `test` (or the value of `FLOWABLE_REST_ADMIN_PASSWORD` in `.env`)
+
+8. Click **Test connection** to check that values are correct and the BPM engine is available.
+9. Save the engine connection configuration.
 
 Now you can deploy processes to the configured BPM engine and manage process instances running on this engine.
 
