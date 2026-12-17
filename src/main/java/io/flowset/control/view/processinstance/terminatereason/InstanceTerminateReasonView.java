@@ -147,6 +147,6 @@ public class InstanceTerminateReasonView extends StandardView {
 
     protected boolean isIncidentsAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.supportsIncidentUi();
+        return selectedEngineType == null || selectedEngineType.supportsHistoricIncidents();
     }
 }

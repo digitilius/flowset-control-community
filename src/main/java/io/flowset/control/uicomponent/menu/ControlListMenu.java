@@ -36,7 +36,7 @@ public class ControlListMenu extends JmixListMenu {
     private static final Logger log = LoggerFactory.getLogger(ControlListMenu.class);
 
     protected static final Map<String, Set<EngineFamily>> ALLOWED_MENU_ITEMS_BY_ENGINE_FAMILY = Map.ofEntries(
-            Map.entry("incidents", Set.of(EngineFamily.CAMUNDA_7)),
+            Map.entry("incidents", Set.of(EngineFamily.CAMUNDA_7, EngineFamily.FLOWABLE)),
             Map.entry("batches", Set.of(EngineFamily.CAMUNDA_7))
     );
 

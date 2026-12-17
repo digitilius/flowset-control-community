@@ -1,5 +1,6 @@
 package io.flowset.control.view.incidentdata;
 
+import com.vaadin.flow.component.html.Span;
 import io.jmix.flowui.Notifications;
 import io.jmix.flowui.component.formlayout.JmixFormLayout;
 import io.jmix.flowui.component.textfield.TypedTextField;
@@ -21,6 +22,8 @@ public class RetryJobView extends StandardView {
     protected JmixFormLayout form;
     @ViewComponent
     protected TypedTextField<Integer> retriesField;
+    @ViewComponent
+    protected Span flowableRetryNote;
     @Autowired
     protected JobService jobService;
     @Autowired
@@ -39,8 +42,11 @@ public class RetryJobView extends StandardView {
 
     @Subscribe
     public void onBeforeShow(final BeforeShowEvent event) {
+        boolean customRetries = isCustomRetriesAvailableByEngineType();
         retriesField.setTypedValue(1);
-        retriesField.setVisible(isRetriesAvailableByEngineType());
+        retriesField.setVisible(customRetries);
+        retriesField.setRequired(customRetries);
+        flowableRetryNote.setVisible(!customRetries);
     }
 
     @Subscribe("retryAction")
@@ -51,10 +57,9 @@ public class RetryJobView extends StandardView {
             return;
         }
 
-        Integer retries = retriesField.getTypedValue();
-        if (retries == null) {
-            return;
-        }
+        int retries = isCustomRetriesAvailableByEngineType()
+                ? retriesField.getTypedValue() != null ? retriesField.getTypedValue() : 1
+                : 1;
         jobService.setJobRetries(jobId, retries);
 
         notifications.create(messageBundle.getMessage("jobRetriesUpdated"))
@@ -69,8 +74,8 @@ public class RetryJobView extends StandardView {
         close(StandardOutcome.CLOSE);
     }
 
-    protected boolean isRetriesAvailableByEngineType() {
+    protected boolean isCustomRetriesAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.supportsJobManagementUi();
+        return selectedEngineType == null || selectedEngineType.supportsCustomJobRetries();
     }
 }

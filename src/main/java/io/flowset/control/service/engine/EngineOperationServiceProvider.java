@@ -16,6 +16,7 @@ import io.flowset.control.service.batch.impl.Camunda7BatchServiceImpl;
 import io.flowset.control.service.batch.impl.NoopBatchServiceImpl;
 import io.flowset.control.service.dashboard.DashboardService;
 import io.flowset.control.service.dashboard.impl.Camunda7DashboardServiceImpl;
+import io.flowset.control.service.dashboard.impl.FlowableDashboardServiceImpl;
 import io.flowset.control.service.dashboard.impl.NoopDashboardServiceImpl;
 import io.flowset.control.service.decisiondefinition.DecisionDefinitionService;
 import io.flowset.control.service.decisiondefinition.impl.Camunda7DecisionDefinitionServiceImpl;
@@ -209,7 +210,7 @@ public class EngineOperationServiceProvider {
         connectionProviderMap.put(key, applicationContext.getBean(FlowableEngineConnectionProvider.class));
         activityServiceMap.put(key, applicationContext.getBean(FlowableActivityServiceImpl.class));
         batchServiceMap.put(key, applicationContext.getBean(NoopBatchServiceImpl.class));
-        dashboardServiceMap.put(key, applicationContext.getBean(NoopDashboardServiceImpl.class));
+        dashboardServiceMap.put(key, applicationContext.getBean(FlowableDashboardServiceImpl.class));
         decisionDefinitionServiceMap.put(key, applicationContext.getBean(NoopDecisionDefinitionServiceImpl.class));
         decisionInstanceServiceMap.put(key, applicationContext.getBean(NoopDecisionInstanceServiceImpl.class));
         deploymentServiceMap.put(key, applicationContext.getBean(FlowableDeploymentServiceImpl.class));

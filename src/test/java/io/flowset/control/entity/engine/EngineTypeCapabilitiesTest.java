@@ -27,15 +27,21 @@ class EngineTypeCapabilitiesTest {
         assertThat(engineType.supportsCamundaDeploymentDeleteSkipFlags()).isTrue();
         assertThat(engineType.supportsCamundaProcessInstanceTerminateSkipFlags()).isTrue();
         assertThat(engineType.supportsDecisionDefinitionDeploy()).isTrue();
+        assertThat(engineType.supportsJobs()).isTrue();
+        assertThat(engineType.supportsJobSuspension()).isTrue();
         assertThat(engineType.supportsJobManagementUi()).isTrue();
+        assertThat(engineType.supportsCustomJobRetries()).isTrue();
         assertThat(engineType.supportsExternalTaskUi()).isTrue();
+        assertThat(engineType.supportsRuntimeIncidents()).isTrue();
+        assertThat(engineType.supportsHistoricIncidents()).isTrue();
         assertThat(engineType.supportsIncidentUi()).isTrue();
+        assertThat(engineType.supportsDashboardIncidentCard()).isTrue();
         assertThat(engineType.supportsDashboardIncidentsCard()).isTrue();
         assertThat(engineType.supportsCalledElementBindingVersionUi()).isTrue();
     }
 
     @Test
-    @DisplayName("Flowable supports BPMN writes but not Camunda-only UI")
+    @DisplayName("Flowable supports BPMN writes, jobs, runtime incidents and dashboard card but not Camunda-only UI")
     void givenFlowable_whenCapabilities_thenWriteWithoutCamundaFlags() {
         EngineType flowable = EngineType.FLOWABLE;
 
@@ -47,10 +53,16 @@ class EngineTypeCapabilitiesTest {
         assertThat(flowable.supportsCamundaDeploymentDeleteSkipFlags()).isFalse();
         assertThat(flowable.supportsCamundaProcessInstanceTerminateSkipFlags()).isFalse();
         assertThat(flowable.supportsDecisionDefinitionDeploy()).isFalse();
+        assertThat(flowable.supportsJobs()).isTrue();
+        assertThat(flowable.supportsJobSuspension()).isFalse();
         assertThat(flowable.supportsJobManagementUi()).isFalse();
+        assertThat(flowable.supportsCustomJobRetries()).isFalse();
         assertThat(flowable.supportsExternalTaskUi()).isFalse();
-        assertThat(flowable.supportsIncidentUi()).isFalse();
-        assertThat(flowable.supportsDashboardIncidentsCard()).isFalse();
+        assertThat(flowable.supportsRuntimeIncidents()).isTrue();
+        assertThat(flowable.supportsHistoricIncidents()).isFalse();
+        assertThat(flowable.supportsIncidentUi()).isTrue();
+        assertThat(flowable.supportsDashboardIncidentCard()).isTrue();
+        assertThat(flowable.supportsDashboardIncidentsCard()).isTrue();
         assertThat(flowable.supportsCalledElementBindingVersionUi()).isFalse();
     }
 

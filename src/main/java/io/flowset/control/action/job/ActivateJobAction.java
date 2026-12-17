@@ -107,6 +107,6 @@ public class ActivateJobAction extends SecuredBaseAction<ActivateJobAction> impl
 
     protected boolean isAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.supportsJobManagementUi();
+        return selectedEngineType == null || selectedEngineType.supportsJobSuspension();
     }
 }

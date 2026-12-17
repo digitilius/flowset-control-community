@@ -13,6 +13,7 @@
 
     <layout>
         <span text="msg://retryFailedJob.text" width="100%"/>
+        <span id="flowableRetryNote" text="msg://retryFailedJob.flowableRetriesNote" width="100%" visible="false"/>
         <formLayout id="form" width="100%">
             <textField id="retriesField" datatype="int" label="msg://retriesField.label" required="true"
                        classNames="pt-xs"
