@@ -85,6 +85,19 @@ class FlowableVariableUtilsTest {
     }
 
     @Test
+    @DisplayName("Writable local variable includes scope local; process variable omits scope")
+    void givenWritableVariables_whenCreateWritableRestVariable_thenScopeMatchesLocalFlag() throws Exception {
+        VariableInstanceData local = variable("localVar", "string", "a");
+        local.setLocal(true);
+        VariableInstanceData global = variable("globalVar", "string", "b");
+        global.setLocal(false);
+
+        assertThat(FlowableVariableUtils.createWritableRestVariable(local).getScope())
+                .isEqualTo(FlowableVariableUtils.SCOPE_LOCAL);
+        assertThat(FlowableVariableUtils.createWritableRestVariable(global).getScope()).isNull();
+    }
+
+    @Test
     @DisplayName("Blank variable name fails fast")
     void givenBlankName_whenCreateRestVariable_thenIllegalArgumentException() {
         VariableInstanceData variable = variable(" ", "string", "x");

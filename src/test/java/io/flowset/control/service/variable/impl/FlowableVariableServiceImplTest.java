@@ -1408,21 +1408,6 @@ class FlowableVariableServiceImplTest {
                         assertThat(exception.getStatusCode()).isEqualTo(-1));
     }
 
-    @Test
-    @DisplayName("All write methods fail fast until phase 4 without HTTP calls")
-    void givenWriteMethods_whenInvoked_thenUnsupportedOperationExceptionWithPhase4AndNoHttp() {
-        VariableInstanceData variable = new VariableInstanceData();
-        assertThatThrownBy(() -> service.updateVariableLocal(variable))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.removeVariableLocal(variable))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.removeVariablesLocal(Set.of(variable)))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.updateVariableBinary(variable, null))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
-    }
-
     private static FlowableDataResponse<FlowableVariableInstanceResponse> variablePage(
             List<FlowableVariableInstanceResponse> rows, long total) {
         FlowableDataResponse<FlowableVariableInstanceResponse> response = new FlowableDataResponse<>();

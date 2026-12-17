@@ -23,11 +23,14 @@ import io.flowset.control.restsupport.flowable.FlowableExecutionQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
+import io.flowset.control.restsupport.flowable.ByteArrayMultipartFile;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
+import io.flowset.control.restsupport.flowable.FlowableRestVariable;
 import io.flowset.control.restsupport.flowable.FlowableVariableInstanceResponse;
 import io.flowset.control.restsupport.flowable.FlowableVariableQueryRequest;
 import io.flowset.control.service.engine.EngineService;
+import io.flowset.control.service.variable.FlowableVariableUtils;
 import io.flowset.control.service.engine.EngineServiceDelegate;
 import io.flowset.control.service.engine.EngineTenantProvider;
 import io.flowset.control.service.engine.auth.EngineAuthenticator;
@@ -36,6 +39,7 @@ import io.flowset.control.service.variable.VariableLoadContext;
 import io.flowset.control.service.variable.VariableService;
 import io.jmix.core.Sort;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
@@ -44,6 +48,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -59,9 +65,9 @@ import java.util.Set;
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
- * Read-only Flowable variable adapter. Runtime reads use the variable instance query endpoint and the binary data
- * endpoint; historic reads use the historic variable instance query endpoint. Write operations are implemented in
- * phase 4.
+ * Flowable variable adapter. Runtime reads use the variable instance query endpoint and the binary data endpoint;
+ * historic reads use the historic variable instance query endpoint. Writes use execution and process-instance variable
+ * endpoints, including multipart binary uploads.
  * <p>
  * Flowable variable queries have no tenant filter, so the current user tenant is enforced through the process-instance
  * tenant: directly when a process instance filter is present, otherwise by loading, filtering and paging client-side.
@@ -73,8 +79,6 @@ public class FlowableVariableServiceImpl implements VariableService {
 
     protected static final int UNPAGED_PAGE_SIZE = 500;
     protected static final int TARGETED_LOOKUP_SIZE = 500;
-    protected static final String PHASE_4_WRITE_MESSAGE =
-            "Flowable variable write operations are implemented in phase 4";
     protected static final Map<String, String> SORT_PROPERTIES = Map.of(
             "name", "variableName",
             "processInstanceId", "processInstanceId");
@@ -543,22 +547,145 @@ public class FlowableVariableServiceImpl implements VariableService {
 
     @Override
     public void updateVariableLocal(VariableInstanceData variableInstanceData) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        String executionId = variableInstanceData.getExecutionId();
+        Objects.requireNonNull(executionId, "executionId can not be null");
+
+        try {
+            FlowableRestVariable restVariable = FlowableVariableUtils.createWritableRestVariable(variableInstanceData);
+            FlowableProcessApiClient client = createClient();
+            if (BooleanUtils.isTrue(variableInstanceData.getLocal())) {
+                client.upsertExecutionVariables(executionId, List.of(restVariable));
+            } else {
+                client.upsertProcessInstanceVariables(executionId, List.of(stripExecutionScope(restVariable)));
+            }
+        } catch (Exception e) {
+            handleWriteException("update local variable " + variableInstanceData.getName(), e);
+        }
     }
 
     @Override
     public void removeVariableLocal(VariableInstanceData variableInstanceData) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            deleteRuntimeVariable(createClient(), variableInstanceData);
+        } catch (Exception e) {
+            handleWriteException("remove local variable " + variableInstanceData.getName(), e);
+        }
     }
 
     @Override
     public void removeVariablesLocal(Set<VariableInstanceData> variableItems) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        if (variableItems == null || variableItems.isEmpty()) {
+            return;
+        }
+        try {
+            FlowableProcessApiClient client = createClient();
+            for (VariableInstanceData variableItem : variableItems) {
+                deleteRuntimeVariable(client, variableItem);
+            }
+        } catch (Exception e) {
+            handleWriteException("remove local variables", e);
+        }
     }
 
     @Override
     public void updateVariableBinary(VariableInstanceData variableInstanceData, File data) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        String executionId = variableInstanceData.getExecutionId();
+        Objects.requireNonNull(executionId, "executionId can not be null");
+        Objects.requireNonNull(data, "data can not be null");
+
+        try {
+            byte[] bytes = Files.readAllBytes(data.toPath());
+            String name = variableInstanceData.getName();
+            if (StringUtils.isBlank(name)) {
+                throw new IllegalArgumentException("Variable name must not be blank");
+            }
+            String type = FlowableVariableUtils.resolveFlowableBinaryType(variableInstanceData.getType());
+            ByteArrayMultipartFile file = new ByteArrayMultipartFile(data.getName(), bytes);
+            String scope = BooleanUtils.isTrue(variableInstanceData.getLocal())
+                    ? FlowableVariableUtils.SCOPE_LOCAL : null;
+
+            FlowableProcessApiClient client = createClient();
+            if (BooleanUtils.isTrue(variableInstanceData.getLocal())) {
+                try {
+                    client.createExecutionBinaryVariable(executionId, name, type, scope, file);
+                } catch (RuntimeException createError) {
+                    if (isConflict(createError)) {
+                        client.updateExecutionBinaryVariable(executionId, name, name, type, scope, file);
+                    } else {
+                        throw createError;
+                    }
+                }
+            } else {
+                try {
+                    client.createProcessInstanceBinaryVariable(executionId, name, type, file);
+                } catch (RuntimeException createError) {
+                    if (isConflict(createError)) {
+                        client.updateProcessInstanceBinaryVariable(executionId, name, name, type, file);
+                    } else {
+                        throw createError;
+                    }
+                }
+            }
+        } catch (IOException ioException) {
+            throw new IllegalStateException("Unable to read binary variable file for '"
+                    + variableInstanceData.getName() + '\'', ioException);
+        } catch (Exception e) {
+            handleWriteException("update binary variable " + variableInstanceData.getName(), e);
+        }
+    }
+
+    protected void deleteRuntimeVariable(FlowableProcessApiClient client, VariableInstanceData variableInstanceData) {
+        String executionId = variableInstanceData.getExecutionId();
+        Objects.requireNonNull(executionId, "executionId can not be null");
+        String name = variableInstanceData.getName();
+        if (StringUtils.isBlank(name)) {
+            throw new IllegalArgumentException("Variable name must not be blank");
+        }
+
+        if (BooleanUtils.isTrue(variableInstanceData.getLocal())) {
+            client.deleteExecutionVariable(executionId, name, FlowableVariableUtils.SCOPE_LOCAL);
+        } else {
+            client.deleteProcessInstanceVariable(executionId, name, null);
+        }
+    }
+
+    protected FlowableRestVariable stripExecutionScope(FlowableRestVariable variable) {
+        FlowableRestVariable copy = new FlowableRestVariable();
+        copy.setName(variable.getName());
+        copy.setType(variable.getType());
+        copy.setValue(variable.getValue());
+        return copy;
+    }
+
+    protected void handleWriteException(String action, Exception e) {
+        Throwable rootCause = ExceptionUtils.getRootCause(e);
+        if (isConnectionError(rootCause)) {
+            log.error("Unable {} because of connection error: {}", action, e.getMessage());
+            throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+        }
+        if (e instanceof RuntimeException runtimeException) {
+            throw runtimeException;
+        }
+        throw new IllegalStateException("Unable " + action, e);
+    }
+
+    protected boolean isConflict(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof FeignException feignException && feignException.status() == 409) {
+                return true;
+            }
+            if (current instanceof RemoteProcessEngineException remoteException
+                    && StringUtils.containsIgnoreCase(remoteException.getEngineExceptionType(), "Conflict")) {
+                return true;
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                break;
+            }
+            current = cause;
+        }
+        return false;
     }
 
     protected FlowableProcessApiClient createClient() {
