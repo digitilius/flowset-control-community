@@ -47,6 +47,11 @@ public class NoopDashboardServiceImpl implements DashboardService {
     }
 
     @Override
+    public long getRunningInstancesWithIncidentsCount(BpmEngine bpmEngine) {
+        return 0;
+    }
+
+    @Override
     public List<ProcessDefinitionStatistics> getProcessDefinitionStatistics(BpmEngine bpmEngine) {
         return List.of();
     }

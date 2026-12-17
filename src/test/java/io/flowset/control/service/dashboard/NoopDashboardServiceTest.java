@@ -85,4 +85,12 @@ public class NoopDashboardServiceTest extends AbstractIntegrationTest {
         //then
         assertThat(count).isZero();
     }
+
+    @Test
+    @DisplayName("Zero returned as running instances with incidents count when no engine exists")
+    void givenNoEngine_whenGetRunningInstancesWithIncidentsCount_thenZeroReturned() {
+        long count = dashboardService.getRunningInstancesWithIncidentsCount(null);
+
+        assertThat(count).isZero();
+    }
 }

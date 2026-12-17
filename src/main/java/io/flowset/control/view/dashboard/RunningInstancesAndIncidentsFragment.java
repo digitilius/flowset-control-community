@@ -20,11 +20,14 @@ import io.jmix.flowui.view.Subscribe;
 import io.jmix.flowui.view.ViewComponent;
 import io.flowset.control.entity.dashboard.IncidentStatistics;
 import io.flowset.control.entity.dashboard.ProcessDefinitionStatistics;
+import io.flowset.control.entity.processdefinition.ProcessDefinitionData;
 import io.flowset.control.view.incidentsstatistics.IncidentsStatisticsView;
 import io.flowset.control.view.processdefinitionsstatistics.RunningProcessesStatisticsView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+
+import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -126,7 +129,7 @@ public class RunningInstancesAndIncidentsFragment extends DashboardCard<Div> {
 
         Map<String, Integer> instancesStatistics = definitionStatistics.stream()
                 .filter(processDefinitionStatistics -> processDefinitionStatistics.getInstanceCount() != null && processDefinitionStatistics.getInstanceCount() > 0)
-                .collect(Collectors.groupingBy(o -> o.getProcessDefinition().getKey(),
+                .collect(Collectors.groupingBy(this::processChartLabel,
                         Collectors.summingInt(ProcessDefinitionStatistics::getInstanceCount)));
 
         groupedProcessInstancesDc.setItems(instancesStatistics.entrySet()
@@ -152,7 +155,7 @@ public class RunningInstancesAndIncidentsFragment extends DashboardCard<Div> {
         Map<String, Integer> groupedIncidentStatistics = definitionStatistics
                 .stream()
                 .filter(processDefinitionStatistics -> !processDefinitionStatistics.getIncidents().isEmpty())
-                .collect(Collectors.groupingBy(o -> o.getProcessDefinition().getKey(),
+                .collect(Collectors.groupingBy(this::processChartLabel,
                         Collectors.summingInt(value -> value.getIncidents()
                                 .stream()
                                 .mapToInt(IncidentStatistics::getIncidentCount)
@@ -183,5 +186,23 @@ public class RunningInstancesAndIncidentsFragment extends DashboardCard<Div> {
                 .withLeft("center")
                 .withTop("center")
                 .withTextStyle(new Title.TextStyle().withFontSize(32));
+    }
+
+    protected String processChartLabel(ProcessDefinitionStatistics statistics) {
+        ProcessDefinitionData definition = statistics.getProcessDefinition();
+        if (definition != null) {
+            if (StringUtils.isNotBlank(definition.getKey())) {
+                return definition.getKey();
+            }
+            if (StringUtils.isNotBlank(definition.getName())) {
+                return definition.getName();
+            }
+        }
+        String definitionId = statistics.getProcessDefinitionId();
+        if (StringUtils.isBlank(definitionId)) {
+            return "";
+        }
+        String[] parts = definitionId.split(":", -1);
+        return parts.length >= 3 ? parts[0] : definitionId;
     }
 }

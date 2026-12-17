@@ -97,6 +97,23 @@ class FlowableDashboardServiceImplTest {
     }
 
     @Test
+    @DisplayName("Running instances with incidents counts distinct deadletter process instance ids")
+    void givenDeadletterJobs_whenGetRunningInstancesWithIncidentsCount_thenDistinctProcessInstances() {
+        FlowableJobResponse jobA = deadletterJob("job-1", "invoice:1:aaa");
+        jobA.setProcessInstanceId("pi-1");
+        FlowableJobResponse jobB = deadletterJob("job-2", "invoice:1:aaa");
+        jobB.setProcessInstanceId("pi-1");
+        FlowableJobResponse jobC = deadletterJob("job-3", "order:2:bbb");
+        jobC.setProcessInstanceId("pi-2");
+
+        when(managementApi.listDeadletterJobs(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(),
+                eq("tenant-a"), any(), eq(0), eq(500), any(), any()))
+                .thenReturn(ResponseEntity.ok(deadletterPage(List.of(jobA, jobB, jobC), 3)));
+
+        assertThat(service.getRunningInstancesWithIncidentsCount(engine)).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("Process definition statistics groups deadletter jobs and caches definition lookup")
     void givenDeadletterJobs_whenGetProcessDefinitionStatistics_thenGroupedWithSingleDefinitionFetch() {
         FlowableJobResponse jobA = deadletterJob("job-1", "invoice:1:aaa");
@@ -111,14 +128,13 @@ class FlowableDashboardServiceImplTest {
         when(processApi.queryProcessInstances(any(), eq(0), eq(500), any(), any()))
                 .thenReturn(ResponseEntity.ok(runtimePage(List.of(instance), 1)));
 
-        ProcessDefinitionData invoiceDefinition = new ProcessDefinitionData();
-        invoiceDefinition.setProcessDefinitionId("invoice:1:aaa");
-        invoiceDefinition.setKey("invoice");
         when(definitionMapper.toProcessDefinitionData(any())).thenAnswer(invocation -> {
             FlowableProcessDefinition source = invocation.getArgument(0);
             ProcessDefinitionData data = new ProcessDefinitionData();
+            data.setId(source.getId());
             data.setProcessDefinitionId(source.getId());
             data.setKey(source.getKey());
+            data.setName(source.getName());
             return data;
         });
         when(processApi.getProcessDefinition("invoice:1:aaa")).thenReturn(
@@ -140,6 +156,8 @@ class FlowableDashboardServiceImplTest {
                     assertThat(incident.getIncidentType()).isEqualTo(Incident.FAILED_JOB_HANDLER_TYPE);
                     assertThat(incident.getIncidentCount()).isEqualTo(2);
                 });
+        assertThat(invoiceStats.getProcessDefinition()).isNotNull();
+        assertThat(invoiceStats.getProcessDefinition().getKey()).isEqualTo("invoice");
 
         verify(processApi, times(1)).getProcessDefinition("invoice:1:aaa");
         verify(processApi, times(1)).getProcessDefinition("order:2:bbb");

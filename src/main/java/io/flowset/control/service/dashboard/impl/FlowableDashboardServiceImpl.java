@@ -144,6 +144,17 @@ public class FlowableDashboardServiceImpl implements DashboardService {
     }
 
     @Override
+    public long getRunningInstancesWithIncidentsCount(BpmEngine bpmEngine) {
+        try {
+            String tenantId = engineTenantProvider.getCurrentUserTenantId();
+            FlowableManagementApiClient managementClient = createManagementClient(bpmEngine);
+            return loadDistinctDeadletterProcessInstanceIds(managementClient, tenantId).size();
+        } catch (FeignException e) {
+            return handleCountFailure(e, "running process instances with incidents");
+        }
+    }
+
+    @Override
     public List<ProcessDefinitionStatistics> getProcessDefinitionStatistics(BpmEngine bpmEngine) {
         try {
             String tenantId = engineTenantProvider.getCurrentUserTenantId();
@@ -167,7 +178,12 @@ public class FlowableDashboardServiceImpl implements DashboardService {
                 }
                 ProcessDefinitionData definition = resolveProcessDefinition(processClient, definitionCache, definitionId);
                 if (definition == null) {
-                    continue;
+                    definition = metadata.create(ProcessDefinitionData.class);
+                    definition.setId(definitionId);
+                    definition.setProcessDefinitionId(definitionId);
+                    populateDefinitionKey(definition);
+                } else {
+                    populateDefinitionKey(definition);
                 }
                 ProcessDefinitionStatistics item = metadata.create(ProcessDefinitionStatistics.class);
                 item.setProcessDefinitionId(definitionId);
@@ -208,6 +224,33 @@ public class FlowableDashboardServiceImpl implements DashboardService {
         } catch (FeignException e) {
             return handleCountFailure(e, suspended ? "suspended process instances" : "running process instances");
         }
+    }
+
+    protected Set<String> loadDistinctDeadletterProcessInstanceIds(FlowableManagementApiClient client,
+                                                                   @Nullable String tenantId) {
+        Set<String> processInstanceIds = new HashSet<>();
+        int start = 0;
+        int loaded = 0;
+        while (loaded < DEADLETTER_STATS_CAP) {
+            int pageSize = Math.min(UNPAGED_PAGE_SIZE, DEADLETTER_STATS_CAP - loaded);
+            FlowableDataResponse<FlowableJobResponse> page = loadDeadletterPage(client, tenantId, start, pageSize);
+            List<FlowableJobResponse> data = page.getData();
+            if (data.isEmpty()) {
+                break;
+            }
+            for (FlowableJobResponse job : data) {
+                if (job == null || StringUtils.isBlank(job.getProcessInstanceId())) {
+                    continue;
+                }
+                processInstanceIds.add(job.getProcessInstanceId());
+            }
+            loaded += data.size();
+            if (loaded >= page.getTotal() || data.size() < pageSize) {
+                break;
+            }
+            start += data.size();
+        }
+        return processInstanceIds;
     }
 
     protected Map<String, Long> loadDeadletterCountsByDefinition(FlowableManagementApiClient client,
@@ -292,12 +335,39 @@ public class FlowableDashboardServiceImpl implements DashboardService {
             try {
                 ResponseEntity<FlowableProcessDefinition> response = client.getProcessDefinition(id);
                 FlowableProcessDefinition body = response != null ? response.getBody() : null;
-                return body != null ? processDefinitionMapper.toProcessDefinitionData(body) : null;
+                if (body == null) {
+                    return null;
+                }
+                ProcessDefinitionData data = processDefinitionMapper.toProcessDefinitionData(body);
+                populateDefinitionKey(data);
+                return data;
             } catch (FeignException e) {
                 log.warn("Unable to load process definition '{}' for dashboard statistics: {}", id, e.getMessage());
                 return null;
             }
         });
+    }
+
+    protected void populateDefinitionKey(ProcessDefinitionData definition) {
+        if (definition == null || StringUtils.isNotBlank(definition.getKey())) {
+            return;
+        }
+        String key = definitionKeyFromId(definition.getProcessDefinitionId());
+        if (key != null) {
+            definition.setKey(key);
+        }
+    }
+
+    @Nullable
+    protected String definitionKeyFromId(@Nullable String definitionId) {
+        if (StringUtils.isBlank(definitionId)) {
+            return null;
+        }
+        String[] parts = definitionId.split(":", -1);
+        if (parts.length < 3) {
+            return null;
+        }
+        return parts[0];
     }
 
     protected List<FlowableHistoricProcessInstance> loadHistoricInstances(FlowableProcessApiClient client,

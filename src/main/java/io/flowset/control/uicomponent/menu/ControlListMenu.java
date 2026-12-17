@@ -37,7 +37,9 @@ public class ControlListMenu extends JmixListMenu {
 
     protected static final Map<String, Set<EngineFamily>> ALLOWED_MENU_ITEMS_BY_ENGINE_FAMILY = Map.ofEntries(
             Map.entry("incidents", Set.of(EngineFamily.CAMUNDA_7, EngineFamily.FLOWABLE)),
-            Map.entry("batches", Set.of(EngineFamily.CAMUNDA_7))
+            Map.entry("batches", Set.of(EngineFamily.CAMUNDA_7)),
+            Map.entry("decisions", Set.of(EngineFamily.CAMUNDA_7)),
+            Map.entry("decisionInstances", Set.of(EngineFamily.CAMUNDA_7))
     );
 
     protected Set<String> hiddenMenuItemIds = new HashSet<>();

@@ -174,6 +174,32 @@ public class Camunda7DashboardServiceImpl implements DashboardService {
     }
 
     @Override
+    public long getRunningInstancesWithIncidentsCount(BpmEngine bpmEngine) {
+        ProcessInstanceApiClient processInstanceApiClient = processInstanceClientByEngineId
+                .computeIfAbsent(bpmEngine.getId(), engineId -> createClient(bpmEngine, ProcessInstanceApiClient.class));
+        try {
+            ResponseEntity<CountResultDto> response = processInstanceApiClient.queryProcessInstancesCount(
+                    createProcessInstanceQueryDto().active(true).withIncident(true));
+
+            if (response.getStatusCode().is2xxSuccessful()) {
+                return getCountResult(response.getBody());
+            }
+            log.error("Error while running process instances with incidents count loading, status code {}",
+                    response.getStatusCode());
+            return 0;
+        } catch (FeignException e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Error while running process instances with incidents loading because of connection error: {}",
+                        e.getMessage());
+            } else {
+                log.error("Error while running process instances with incidents loading: {}", e.getMessage());
+            }
+            return 0;
+        }
+    }
+
+    @Override
     public long getSuspendedProcessCount(BpmEngine bpmEngine) {
         ProcessInstanceApiClient processInstanceApiClient = processInstanceClientByEngineId
                 .computeIfAbsent(bpmEngine.getId(), engineId -> createClient(bpmEngine, ProcessInstanceApiClient.class));
