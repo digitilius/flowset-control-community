@@ -23,7 +23,6 @@ import io.flowset.control.restsupport.flowable.FlowableProcessInstanceQueryReque
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineTenantProvider;
 import io.flowset.control.service.engine.auth.EngineAuthenticator;
-import io.flowset.control.service.processinstance.ProcessInstanceBulkTerminateContext;
 import io.flowset.control.service.processinstance.ProcessInstanceLoadContext;
 import io.jmix.core.Sort;
 import org.junit.jupiter.api.BeforeEach;
@@ -538,26 +537,6 @@ class FlowableProcessInstanceServiceImplTest {
             return response;
         };
         assertThat(service.findAllRuntimeInstances(new ProcessInstanceLoadContext())).isEmpty();
-    }
-
-    @Test
-    @DisplayName("All write methods fail fast until phase 4 without HTTP calls")
-    void givenWriteMethods_whenInvoked_thenUnsupportedOperationExceptionWithPhase4AndNoHttp() {
-        assertThatThrownBy(() -> service.startProcessByDefinitionId("invoice:1:abc", List.of(), "BK-1"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.suspendById("pi-1"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.activateById("pi-1"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.terminateById("pi-1"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.terminateByIdsAsync(mock(ProcessInstanceBulkTerminateContext.class)))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.activateByIdsAsync(List.of("pi-1")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.suspendByIdsAsync(List.of("pi-1")))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
     }
 
     private static FlowableDataResponse<FlowableProcessInstance> page(List<FlowableProcessInstance> instances,
