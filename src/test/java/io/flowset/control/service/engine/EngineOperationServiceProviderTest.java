@@ -26,9 +26,11 @@ import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.deployment.impl.Camunda7DeploymentServiceImpl;
 import io.flowset.control.service.deployment.impl.NoopDeploymentServiceImpl;
 import io.flowset.control.service.engine.impl.Camunda7EngineConnectionProvider;
+import io.flowset.control.service.engine.impl.FlowableEngineConnectionProvider;
 import io.flowset.control.service.engine.impl.NoopEngineConnectionProvider;
 import io.flowset.control.service.externaltask.ExternalTaskService;
 import io.flowset.control.service.externaltask.impl.Camunda7ExternalTaskServiceImpl;
+import io.flowset.control.service.externaltask.impl.NoopExternalTaskServiceImpl;
 import io.flowset.control.service.incident.IncidentService;
 import io.flowset.control.service.incident.impl.Camunda7IncidentServiceImpl;
 import io.flowset.control.service.incident.impl.NoopIncidentServiceImpl;
@@ -343,6 +345,38 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
 
         //then
         assertThat(connectionProvider).isInstanceOf(Camunda7EngineConnectionProvider.class);
+    }
+
+    @Test
+    @DisplayName("Flowable connection provider and noop services returned for Flowable")
+    void givenSelectedFlowableEngine_whenGetServices_thenFlowableConnectionAndNoopServicesReturned() {
+        //given
+        BpmEngine engine = controlTestDataCreator.createRandomBpmEngine("Flowable", true);
+        engine.setType(EngineType.FLOWABLE);
+        engineService.setSelectedEngine(dataManager.save(engine));
+
+        //when and then
+        assertThat(engineOperationServiceProvider.getConnectionProvider(EngineType.FLOWABLE))
+                .isInstanceOf(FlowableEngineConnectionProvider.class);
+        assertThat(engineOperationServiceProvider.getActivityService()).isInstanceOf(NoopActivityServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getBatchService()).isInstanceOf(NoopBatchServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getDashboardService(engine)).isInstanceOf(NoopDashboardServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getDecisionDefinitionService())
+                .isInstanceOf(NoopDecisionDefinitionServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getDecisionInstanceService())
+                .isInstanceOf(NoopDecisionInstanceServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getDeploymentService()).isInstanceOf(NoopDeploymentServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getExternalTaskService())
+                .isInstanceOf(NoopExternalTaskServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getIncidentService()).isInstanceOf(NoopIncidentServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getJobService()).isInstanceOf(NoopJobServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getMigrationService()).isInstanceOf(NoopMigrationServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getProcessDefinitionService())
+                .isInstanceOf(NoopProcessDefinitionServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getProcessInstanceService())
+                .isInstanceOf(NoopProcessInstanceServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getUserTaskService()).isInstanceOf(NoopUserTaskServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getVariableService()).isInstanceOf(NoopVariableServiceImpl.class);
     }
 
     @Test

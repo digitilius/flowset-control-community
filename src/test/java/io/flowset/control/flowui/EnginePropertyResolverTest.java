@@ -130,7 +130,7 @@ class EnginePropertyResolverTest {
     }
 
     @ParameterizedTest
-    @EnumSource(EngineType.class)
+    @EnumSource(value = EngineType.class, names = {"CAMUNDA_7", "OPERATON", "FLUXNOVA", "CIB_SEVEN"})
     @DisplayName("Attribute is supported for every engine type of a supported family")
     void givenSupportedFamily_whenIsSupportedForEngineOfFamily_thenTrueReturned(EngineType engineType) {
         // given
@@ -138,6 +138,32 @@ class EnginePropertyResolverTest {
 
         // when
         boolean supported = resolver.isSupported(metaProperty, engineType);
+
+        // then
+        assertThat(supported).isTrue();
+    }
+
+    @Test
+    @DisplayName("Attribute of the Camunda 7 family is not supported for Flowable")
+    void givenSupportedFamily_whenIsSupportedForFlowable_thenFalseReturned() {
+        // given
+        MetaProperty metaProperty = getMetaProperty("supportedOnCamunda7Family");
+
+        // when
+        boolean supported = resolver.isSupported(metaProperty, EngineType.FLOWABLE);
+
+        // then
+        assertThat(supported).isFalse();
+    }
+
+    @Test
+    @DisplayName("Attribute unsupported by the Camunda 7 family is supported for Flowable")
+    void givenUnsupportedFamily_whenIsSupportedForFlowable_thenTrueReturned() {
+        // given
+        MetaProperty metaProperty = getMetaProperty("unsupportedOnCamunda7Family");
+
+        // when
+        boolean supported = resolver.isSupported(metaProperty, EngineType.FLOWABLE);
 
         // then
         assertThat(supported).isTrue();
@@ -157,7 +183,7 @@ class EnginePropertyResolverTest {
     }
 
     @ParameterizedTest
-    @EnumSource(EngineType.class)
+    @EnumSource(value = EngineType.class, names = {"CAMUNDA_7", "OPERATON", "FLUXNOVA", "CIB_SEVEN"})
     @DisplayName("Attribute is not supported for every engine type of an unsupported family")
     void givenUnsupportedFamily_whenIsSupportedForEngineOfFamily_thenFalseReturned(EngineType engineType) {
         // given

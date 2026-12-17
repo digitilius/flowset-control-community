@@ -1,6 +1,7 @@
 package io.flowset.control.restsupport;
 
 import feign.RequestInterceptor;
+import feign.codec.ErrorDecoder;
 
 /**
  * A context to create an instance of Feign client interacting with BPM engine REST API:
@@ -8,6 +9,8 @@ import feign.RequestInterceptor;
  *     <li>Client class: a Java class containing methods to interact with BPM engine. Example of Camunda Version API client class: {@link org.camunda.community.rest.client.api.VersionApiClient}</li>
  *     <li>URL: a target URL to which the requests should be sent</li>
  *     <li>Request interceptor: a request interceptor, e.g. that adds HTTP headers for an authentication.</li>
+ *     <li>Error decoder: the decoder of unsuccessful responses. Camunda clients use the Camunda decoder; other
+ *     engines pass their own. When unset, {@link FeignClientProvider} chooses the decoder for the client kind.</li>
  *     <li>Connect timeout: a connect timeout in milliseconds. If not specified, the default value will be taken from the properties.</li>
  *     <li>Read timeout: a read timeout in milliseconds. If not specified, the default value will be taken from the properties.</li>
  *     <li>Max retries timeout: a max number of request execution retries.</li>
@@ -23,6 +26,7 @@ public class FeignClientCreationContext<V> {
     private Integer maxRetries;
     private Integer retryTimeout;
     private RequestInterceptor requestInterceptor;
+    private ErrorDecoder errorDecoder;
     private String url;
 
     public FeignClientCreationContext(Class<V> clientClass) {
@@ -90,6 +94,21 @@ public class FeignClientCreationContext<V> {
      */
     public FeignClientCreationContext<V> setReadTimeout(Integer readTimeout) {
         this.readTimeout = readTimeout;
+        return this;
+    }
+
+    public ErrorDecoder getErrorDecoder() {
+        return errorDecoder;
+    }
+
+    /**
+     * Sets the decoder of unsuccessful responses for this client.
+     *
+     * @param errorDecoder an error decoder, {@code null} to use the decoder of the client kind
+     * @return current context
+     */
+    public FeignClientCreationContext<V> setErrorDecoder(ErrorDecoder errorDecoder) {
+        this.errorDecoder = errorDecoder;
         return this;
     }
 

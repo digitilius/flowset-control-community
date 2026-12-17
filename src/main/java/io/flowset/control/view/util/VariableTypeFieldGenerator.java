@@ -12,6 +12,7 @@ import com.vaadin.flow.component.textfield.NumberField;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.data.value.ValueChangeMode;
 import io.flowset.control.entity.variable.CamundaVariableType;
+import io.flowset.control.entity.variable.FlowableVariableType;
 import io.jmix.core.metamodel.datatype.DatatypeRegistry;
 import io.jmix.flowui.UiComponents;
 import io.jmix.flowui.component.datetimepicker.TypedDateTimePicker;
@@ -57,6 +58,35 @@ public class VariableTypeFieldGenerator {
             throw new IllegalArgumentException("Unsupported variable type: " + type);
         }
 
+        return switch (type) {
+            case LONG -> createTextField(Long.class, valueConsumer);
+            case SHORT -> createTextField(Short.class, valueConsumer);
+            case INTEGER -> createIntegerField(valueConsumer);
+            case DOUBLE -> createNumberField(valueConsumer);
+            case DATE -> createDateTimeField(Date.class, valueConsumer, valueProvider);
+            case BOOLEAN -> createBooleanField(valueConsumer);
+            default -> createTextField(String.class, valueConsumer);
+        };
+    }
+
+    /**
+     * Creates a field that edits a value of the given primitive Flowable variable type.
+     *
+     * @param type          the variable type, {@code null} if the type is unknown: a text field is created then
+     * @param valueConsumer the consumer of the entered value
+     * @param valueProvider the provider of the current value of the variable, used for the default of a date field
+     * @return the created field
+     * @throws IllegalArgumentException if the type is not primitive
+     */
+    public com.vaadin.flow.component.Component createPrimitiveFlowableField(@Nullable FlowableVariableType type,
+                                                                            Consumer<Object> valueConsumer,
+                                                                            Supplier<Object> valueProvider) {
+        if (type == null) {
+            return createTextField(String.class, valueConsumer);
+        }
+        if (!type.isPrimitive()) {
+            throw new IllegalArgumentException("Unsupported variable type: " + type);
+        }
         return switch (type) {
             case LONG -> createTextField(Long.class, valueConsumer);
             case SHORT -> createTextField(Short.class, valueConsumer);

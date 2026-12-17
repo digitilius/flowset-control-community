@@ -15,16 +15,20 @@ import io.flowset.control.exception.EngineConnectionFailedException;
 import io.flowset.control.exception.EngineNotSelectedException;
 import io.flowset.control.mapper.DeploymentMapper;
 import io.flowset.control.mapper.DeploymentResourceMapper;
+import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.engine.EngineTenantProvider;
 import io.flowset.control.service.engine.EngineServiceDelegate;
 import lombok.extern.slf4j.Slf4j;
+import org.camunda.bpm.engine.repository.CaseDefinition;
+import org.camunda.bpm.engine.repository.DecisionDefinition;
 import org.camunda.bpm.engine.repository.Deployment;
 import org.camunda.bpm.engine.repository.DeploymentBuilder;
 import org.camunda.bpm.engine.repository.DeploymentQuery;
 import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
+import org.camunda.bpm.engine.repository.ProcessDefinition;
 import org.camunda.community.rest.client.api.DeploymentApiClient;
 import org.camunda.community.rest.client.model.DeploymentDto;
 import org.camunda.community.rest.client.model.DeploymentResourceDto;
@@ -36,8 +40,12 @@ import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 import static io.flowset.control.util.QueryUtils.*;
@@ -66,7 +74,7 @@ public class Camunda7DeploymentServiceImpl implements DeploymentService {
     }
 
     @Override
-    public DeploymentWithDefinitions createDeployment(DeploymentContext context) {
+    public CreatedDeployment createDeployment(DeploymentContext context) {
         DelegatingDeploymentBuilder deployment = remoteRepositoryService.createDeployment();
 
         String tenant = engineTenantProvider.getCurrentUserTenantId();
@@ -83,7 +91,7 @@ public class Camunda7DeploymentServiceImpl implements DeploymentService {
             }
             context.getResources().forEach(builder::addInputStream);
 
-            return builder.deployWithResult();
+            return toCreatedDeployment(builder.deployWithResult());
         } catch (Exception e) {
             Throwable rootCause = ExceptionUtils.getRootCause(e);
             if (isConnectionError(rootCause)) {
@@ -92,6 +100,28 @@ public class Camunda7DeploymentServiceImpl implements DeploymentService {
             }
             throw e;
         }
+    }
+
+    protected CreatedDeployment toCreatedDeployment(DeploymentWithDefinitions deployment) {
+        return new CreatedDeployment(
+                deployment.getId(),
+                deployment.getName(),
+                toInstant(deployment.getDeploymentTime()),
+                ids(deployment.getDeployedProcessDefinitions(), ProcessDefinition::getId),
+                ids(deployment.getDeployedDecisionDefinitions(), DecisionDefinition::getId),
+                ids(deployment.getDeployedCaseDefinitions(), CaseDefinition::getId));
+    }
+
+    @Nullable
+    protected static Instant toInstant(@Nullable Date deploymentTime) {
+        return deploymentTime != null ? deploymentTime.toInstant() : null;
+    }
+
+    protected static <T> List<String> ids(@Nullable List<T> definitions, Function<T, String> idFunction) {
+        if (definitions == null || definitions.isEmpty()) {
+            return List.of();
+        }
+        return definitions.stream().filter(Objects::nonNull).map(idFunction).toList();
     }
 
     protected String getDeploymentLogName(DeploymentContext context) {

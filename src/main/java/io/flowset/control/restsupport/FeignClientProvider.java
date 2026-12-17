@@ -37,19 +37,40 @@ public class FeignClientProvider {
     }
 
     /**
-     * Creates a new instance of Camunda client using specified context and default configuration.
+     * Creates a Camunda client. Unsuccessful responses are decoded by {@link io.flowset.control.restsupport.camunda.CamundaFeignErrorDecoder}
+     * unless the context sets another decoder. The Camunda decoder is not applied to clients built with
+     * {@link #createClient(FeignClientCreationContext)}.
      *
      * @param context a context containing details like URL, request interceptor etc.
      * @param <V>     a class of Feign client
      * @return created instance of client
      */
-
     public <V> V createCamundaClient(FeignClientCreationContext<V> context) {
+        ErrorDecoder camundaDecoder = context.getErrorDecoder() != null ? context.getErrorDecoder() : errorDecoder;
+        return create(context, camundaDecoder);
+    }
+
+    /**
+     * Creates a client for an engine that is not Camunda. The context's error decoder is used; when it is unset,
+     * Feign's default decoder is used. The Camunda error decoder is not applied.
+     *
+     * @param context a context containing details like URL, request interceptor and error decoder
+     * @param <V>     a class of Feign client
+     * @return created instance of client
+     */
+    public <V> V createClient(FeignClientCreationContext<V> context) {
+        ErrorDecoder clientDecoder = context.getErrorDecoder() != null
+                ? context.getErrorDecoder()
+                : new ErrorDecoder.Default();
+        return create(context, clientDecoder);
+    }
+
+    protected <V> V create(FeignClientCreationContext<V> context, ErrorDecoder clientErrorDecoder) {
         Feign.Builder builder = Feign.builder()
                 .contract(contract)
                 .encoder(encoder)
                 .decoder(decoder)
-                .errorDecoder(errorDecoder);
+                .errorDecoder(clientErrorDecoder);
 
         FeignClientProperties.FeignClientConfiguration defaultConfig =
                 feignClientProperties.getConfig().get(feignClientProperties.getDefaultConfig());

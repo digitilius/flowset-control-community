@@ -20,7 +20,6 @@ import io.flowset.control.test_support.camunda7.CamundaRestTestHelper;
 import io.flowset.control.test_support.camunda7.dto.response.DeploymentDto;
 import io.flowset.control.test_support.camunda7.dto.response.DeploymentResultDto;
 import io.flowset.control.test_support.camunda7.dto.response.ProcessDefinitionDto;
-import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -67,7 +66,7 @@ public class Camunda7DeploymentServiceTest extends AbstractCamunda7IntegrationTe
                 .withResource(resourceName, new ByteArrayInputStream(bpmnXml.getBytes(StandardCharsets.UTF_8)));
 
         //when
-        DeploymentWithDefinitions deployment = deploymentService.createDeployment(deploymentContext);
+        CreatedDeployment deployment = deploymentService.createDeployment(deploymentContext);
 
         //then
         assertThat(deployment).isNotNull();

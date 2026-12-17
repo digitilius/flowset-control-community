@@ -14,7 +14,11 @@ public enum EngineType implements EnumClass<String> {
     CAMUNDA_7("Camunda 7", EngineFamily.CAMUNDA_7),
     OPERATON("OPERATON", EngineFamily.CAMUNDA_7),
     FLUXNOVA("FLUXNOVA", EngineFamily.CAMUNDA_7),
-    CIB_SEVEN("CIB_SEVEN", EngineFamily.CAMUNDA_7);
+    CIB_SEVEN("CIB_SEVEN", EngineFamily.CAMUNDA_7),
+    /**
+     * Flowable BPMN engine (Process API). A separate family: it does not speak the Camunda 7 REST API.
+     */
+    FLOWABLE("FLOWABLE", EngineFamily.FLOWABLE);
 
     private final String id;
     private final EngineFamily family;

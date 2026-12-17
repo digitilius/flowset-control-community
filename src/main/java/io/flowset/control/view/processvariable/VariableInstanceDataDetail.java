@@ -17,6 +17,7 @@ import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.entity.filter.VariableFilter;
 import io.flowset.control.entity.processinstance.ProcessInstanceData;
 import io.flowset.control.entity.variable.CamundaVariableType;
+import io.flowset.control.entity.variable.FlowableVariableType;
 import io.flowset.control.entity.variable.ProcessVariableType;
 import io.flowset.control.entity.variable.VariableInstanceData;
 import io.flowset.control.entity.variable.VariableValueInfo;
@@ -324,6 +325,9 @@ public class VariableInstanceDataDetail extends StandardDetailView<VariableInsta
     protected Component createComponent(VariableInstanceData variableInstance) {
         String typeName = variableInstance.getType();
 
+        if (selectedEngineType == EngineType.FLOWABLE) {
+            return createFlowableComponent(typeName);
+        }
         if (selectedEngineType == null || selectedEngineType.isCamunda7Compatible()) {
             CamundaVariableType type = CamundaVariableType.fromId(typeName);
             if (type == null || type.isPrimitive()) {
@@ -334,6 +338,18 @@ public class VariableInstanceDataDetail extends StandardDetailView<VariableInsta
         }
 
         throw new IllegalStateException("Unsupported engine type: " + selectedEngineType);
+    }
+
+    protected Component createFlowableComponent(String typeName) {
+        FlowableVariableType type = FlowableVariableType.fromId(typeName);
+        if (type == null || type.isPrimitive()) {
+            return variableTypeFieldGenerator.createPrimitiveFlowableField(type, o -> getEditedEntity().setValue(o),
+                    () -> getEditedEntity().getValue());
+        }
+        if (type.isBinary()) {
+            return createFileField();
+        }
+        return variableTypeFieldGenerator.createObjectField(value -> getEditedEntity().setValue(value));
     }
 
     protected Component createCamundaComponent(CamundaVariableType type) {

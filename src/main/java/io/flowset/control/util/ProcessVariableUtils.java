@@ -1,8 +1,10 @@
 package io.flowset.control.util;
 
 
+import io.flowset.control.entity.engine.EngineFamily;
 import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.entity.variable.CamundaVariableType;
+import io.flowset.control.entity.variable.FlowableVariableType;
 import io.flowset.control.entity.variable.ProcessVariableType;
 import org.jspecify.annotations.Nullable;
 
@@ -24,6 +26,9 @@ public class ProcessVariableUtils {
         if (engineType == null || engineType.isCamunda7Compatible()) {
             return CamundaVariableType.fromId(typeString);
         }
+        if (engineType.getFamily() == EngineFamily.FLOWABLE) {
+            return FlowableVariableType.fromId(typeString);
+        }
         return null;
     }
 
@@ -36,6 +41,11 @@ public class ProcessVariableUtils {
     public static List<ProcessVariableType> getAllVariableTypes(@Nullable EngineType engineType) {
         if (engineType == null || engineType.isCamunda7Compatible()) {
             return Arrays.stream(CamundaVariableType.values())
+                    .map(ProcessVariableType.class::cast)
+                    .toList();
+        }
+        if (engineType.getFamily() == EngineFamily.FLOWABLE) {
+            return Arrays.stream(FlowableVariableType.values())
                     .map(ProcessVariableType.class::cast)
                     .toList();
         }
@@ -67,6 +77,10 @@ public class ProcessVariableUtils {
         if (engineType == null || engineType.isCamunda7Compatible()) {
             CamundaVariableType type = CamundaVariableType.fromId(typeId);
             return type == CamundaVariableType.FILE || type == CamundaVariableType.BYTES;
+        }
+        if (engineType.getFamily() == EngineFamily.FLOWABLE) {
+            FlowableVariableType type = FlowableVariableType.fromId(typeId);
+            return type != null && type.isBinary();
         }
         return false;
     }

@@ -33,6 +33,7 @@ import io.flowset.control.property.UiProperties;
 import io.flowset.control.restsupport.camunda.ResourceReport;
 import io.flowset.control.security.SecuritySupport;
 import io.flowset.control.security.accesscontext.deployment.DeploymentCreateAccessContext;
+import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.entity.deployment.DeploymentResourceStatus;
@@ -59,7 +60,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.exception.ExceptionUtils;
-import org.camunda.bpm.engine.repository.DeploymentWithDefinitions;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -315,7 +315,7 @@ public class DeploymentUploadView extends StandardView {
 
         Instant deployStart = Instant.now();
         try {
-            DeploymentWithDefinitions result = deploymentService.createDeployment(context);
+            CreatedDeployment result = deploymentService.createDeployment(context);
             onDeploymentCreated(result, deployStart);
         } catch (Exception ex) {
             log.error("Error on deployment upload", ex);
@@ -333,7 +333,7 @@ public class DeploymentUploadView extends StandardView {
         }
     }
 
-    protected void onDeploymentCreated(@Nullable DeploymentWithDefinitions result, Instant deployStart) {
+    protected void onDeploymentCreated(@Nullable CreatedDeployment result, Instant deployStart) {
         String deploymentId = result != null ? result.getId() : null;
         if (isExistingDeployment(result, deployStart)) {
             notifications.create(messageBundle.getMessage("deploymentUnchanged"),
@@ -369,9 +369,9 @@ public class DeploymentUploadView extends StandardView {
         closeAndNavigate(deploymentId);
     }
 
-    protected boolean isExistingDeployment(@Nullable DeploymentWithDefinitions result, Instant deployStart) {
+    protected boolean isExistingDeployment(@Nullable CreatedDeployment result, Instant deployStart) {
         return result != null && result.getDeploymentTime() != null
-                && result.getDeploymentTime().toInstant().isBefore(deployStart);
+                && result.getDeploymentTime().isBefore(deployStart);
     }
 
     protected void closeAndNavigate(@Nullable String deploymentId) {
