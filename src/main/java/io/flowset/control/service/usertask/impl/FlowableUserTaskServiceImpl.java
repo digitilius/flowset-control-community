@@ -24,9 +24,13 @@ import io.flowset.control.restsupport.flowable.FlowableHistoricTaskInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricTaskQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
+import io.flowset.control.restsupport.flowable.FlowableRestVariable;
 import io.flowset.control.restsupport.flowable.FlowableTask;
+import io.flowset.control.restsupport.flowable.FlowableTaskActionRequest;
 import io.flowset.control.restsupport.flowable.FlowableTaskQueryRequest;
+import io.flowset.control.restsupport.flowable.FlowableTaskUpdateRequest;
 import io.flowset.control.service.engine.EngineService;
+import io.flowset.control.service.variable.FlowableVariableUtils;
 import io.flowset.control.service.engine.EngineServiceDelegate;
 import io.flowset.control.service.engine.EngineTenantProvider;
 import io.flowset.control.service.engine.auth.EngineAuthenticator;
@@ -49,8 +53,8 @@ import java.util.Objects;
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
 /**
- * Read-only Flowable user task adapter. Runtime reads use the task query endpoint; writes belong to phase 4.
- * Historic task reads and task detail lookup are added with the historic part of the adapter.
+ * Flowable user task adapter. Runtime reads use the task query endpoint; assignee updates use
+ * {@code PUT /runtime/tasks} and completion uses {@code POST /runtime/tasks} with action {@code complete}.
  */
 @EngineServiceDelegate
 @Service("control_FlowableUserTaskService")
@@ -58,8 +62,7 @@ import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 public class FlowableUserTaskServiceImpl implements UserTaskService {
 
     protected static final int UNPAGED_PAGE_SIZE = 500;
-    protected static final String PHASE_4_WRITE_MESSAGE =
-            "Flowable user task write operations are implemented in phase 4";
+    protected static final String ACTION_COMPLETE = "complete";
     protected static final Map<String, String> SORT_PROPERTIES = Map.ofEntries(
             Map.entry("id", "id"),
             Map.entry("taskId", "id"),
@@ -295,12 +298,52 @@ public class FlowableUserTaskServiceImpl implements UserTaskService {
 
     @Override
     public void setAssignee(String taskId, String newAssignee) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            FlowableTaskUpdateRequest request = new FlowableTaskUpdateRequest();
+            request.setAssignee(StringUtils.isBlank(newAssignee) ? null : newAssignee);
+            FlowableProcessApiClient client = createClient();
+            ResponseEntity<FlowableTask> response = client.updateTask(taskId, request);
+            if (response == null || response.getStatusCode() == null || !response.getStatusCode().is2xxSuccessful()) {
+                throw new IllegalStateException("Unable to update assignee for user task '" + taskId
+                        + "' because the engine returned status "
+                        + (response != null ? response.getStatusCode() : null));
+            }
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable reassign user task by id '{}' because of connection error: {}", taskId,
+                        e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Override
     public void completeTaskById(String taskId, Collection<VariableInstanceData> variableInstances) {
-        throw new UnsupportedOperationException(PHASE_4_WRITE_MESSAGE);
+        try {
+            FlowableTaskActionRequest request = new FlowableTaskActionRequest();
+            request.setAction(ACTION_COMPLETE);
+            List<FlowableRestVariable> variables = FlowableVariableUtils.createRestVariables(variableInstances);
+            if (!variables.isEmpty()) {
+                request.setVariables(variables);
+            }
+            FlowableProcessApiClient client = createClient();
+            ResponseEntity<Void> response = client.executeTaskAction(taskId, request);
+            if (response == null || response.getStatusCode() == null || !response.getStatusCode().is2xxSuccessful()) {
+                throw new IllegalStateException("Unable to complete user task '" + taskId
+                        + "' because the engine returned status "
+                        + (response != null ? response.getStatusCode() : null));
+            }
+        } catch (Exception e) {
+            Throwable rootCause = ExceptionUtils.getRootCause(e);
+            if (isConnectionError(rootCause)) {
+                log.error("Unable complete user task by id '{}' because of connection error: {}", taskId,
+                        e.getMessage());
+                throw new EngineConnectionFailedException(e.getMessage(), -1, e.getMessage());
+            }
+            throw e;
+        }
     }
 
     @Nullable

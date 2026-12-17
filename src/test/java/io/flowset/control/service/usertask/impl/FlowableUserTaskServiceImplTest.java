@@ -900,16 +900,6 @@ class FlowableUserTaskServiceImplTest {
                         assertThat(exception.getStatusCode()).isEqualTo(-1));
     }
 
-    @Test
-    @DisplayName("All write methods fail fast until phase 4 without HTTP calls")
-    void givenWriteMethods_whenInvoked_thenUnsupportedOperationExceptionWithPhase4AndNoHttp() {
-        assertThatThrownBy(() -> service.setAssignee("task-1", "kermit"))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        assertThatThrownBy(() -> service.completeTaskById("task-1", List.of()))
-                .isInstanceOf(UnsupportedOperationException.class).hasMessageContaining("phase 4");
-        verifyNoInteractions(api, engineService, feignClientProvider, tenantProvider);
-    }
-
     private void stubActivityResponse(List<FlowableHistoricActivityInstance> rows) {
         when(api.queryHistoricActivityInstances(any(), any(), any())).thenAnswer(invocation -> {
             activityRequestBody.set(invocation.getArgument(0));

@@ -173,6 +173,20 @@ public interface FlowableProcessApiClient {
     @GetMapping(value = "/runtime/tasks/{taskId}", produces = "application/json")
     ResponseEntity<FlowableTask> getTask(@PathVariable("taskId") String taskId);
 
+    @PutMapping(value = "/runtime/tasks/{taskId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableTask> updateTask(
+            @PathVariable("taskId") String taskId,
+            @RequestBody FlowableTaskUpdateRequest request);
+
+    @PostMapping(value = "/runtime/tasks/{taskId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> executeTaskAction(
+            @PathVariable("taskId") String taskId,
+            @RequestBody FlowableTaskActionRequest request);
+
     /**
      * One page of historic user tasks. Filters are sent in the JSON body, paging and sort in query parameters.
      */
