@@ -172,12 +172,14 @@ public class RuntimeTabFragment extends Fragment<HorizontalLayout> {
      * @return the tab types
      */
     protected List<RuntimeTabType> resolveTabTypes(@Nullable EngineType engineType) {
-        List<RuntimeTabType> types = new ArrayList<>(List.of(RuntimeTabType.VARIABLES, RuntimeTabType.USER_TASKS,
-                RuntimeTabType.JOBS));
+        List<RuntimeTabType> types = new ArrayList<>(List.of(RuntimeTabType.VARIABLES, RuntimeTabType.USER_TASKS));
+        if (engineType == null || engineType.supportsJobs()) {
+            types.add(RuntimeTabType.JOBS);
+        }
         if (engineType == null || engineType.supportsExternalTaskUi()) {
             types.add(RuntimeTabType.EXTERNAL_TASKS);
         }
-        if (engineType == null || engineType.supportsIncidentUi()) {
+        if (engineType == null || engineType.supportsRuntimeIncidents()) {
             types.add(RuntimeTabType.INCIDENTS);
         }
         return types;

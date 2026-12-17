@@ -84,10 +84,31 @@ public enum EngineType implements EnumClass<String> {
     }
 
     /**
-     * Job activate/suspend/retry UI (Phase 5).
+     * Jobs list, detail, and runtime jobs tab (Phase 5).
+     */
+    public boolean supportsJobs() {
+        return family == EngineFamily.CAMUNDA_7 || family == EngineFamily.FLOWABLE;
+    }
+
+    /**
+     * Per-job activate and suspend actions (Camunda REST only).
+     */
+    public boolean supportsJobSuspension() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Custom retry count on job retry dialogs (Flowable applies the engine default).
+     */
+    public boolean supportsCustomJobRetries() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Per-job activate/suspend actions. Prefer {@link #supportsJobSuspension()}.
      */
     public boolean supportsJobManagementUi() {
-        return isCamunda7Compatible();
+        return supportsJobSuspension();
     }
 
     /**
@@ -98,17 +119,38 @@ public enum EngineType implements EnumClass<String> {
     }
 
     /**
-     * Incident history, runtime incidents tab, and terminate-reason incident grid (Phase 5).
+     * Runtime incidents menu, list, and process-instance runtime tab (Phase 5).
+     */
+    public boolean supportsRuntimeIncidents() {
+        return isCamunda7Compatible() || family == EngineFamily.FLOWABLE;
+    }
+
+    /**
+     * Historic incidents tab and terminate-reason incident grid (Phase 5).
+     */
+    public boolean supportsHistoricIncidents() {
+        return isCamunda7Compatible();
+    }
+
+    /**
+     * Any incident UI surface (runtime and/or historic).
      */
     public boolean supportsIncidentUi() {
-        return isCamunda7Compatible();
+        return supportsRuntimeIncidents() || supportsHistoricIncidents();
     }
 
     /**
      * Dashboard card combining running instances with open incidents (Phase 5).
      */
+    public boolean supportsDashboardIncidentCard() {
+        return supportsRuntimeIncidents();
+    }
+
+    /**
+     * Dashboard card combining running instances with open incidents. Prefer {@link #supportsDashboardIncidentCard()}.
+     */
     public boolean supportsDashboardIncidentsCard() {
-        return isCamunda7Compatible();
+        return supportsDashboardIncidentCard();
     }
 
     /**

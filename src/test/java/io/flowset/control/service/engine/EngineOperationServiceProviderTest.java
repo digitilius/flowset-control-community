@@ -16,6 +16,7 @@ import io.flowset.control.service.batch.impl.Camunda7BatchServiceImpl;
 import io.flowset.control.service.batch.impl.NoopBatchServiceImpl;
 import io.flowset.control.service.dashboard.DashboardService;
 import io.flowset.control.service.dashboard.impl.Camunda7DashboardServiceImpl;
+import io.flowset.control.service.dashboard.impl.FlowableDashboardServiceImpl;
 import io.flowset.control.service.dashboard.impl.NoopDashboardServiceImpl;
 import io.flowset.control.service.decisiondefinition.DecisionDefinitionService;
 import io.flowset.control.service.decisiondefinition.impl.Camunda7DecisionDefinitionServiceImpl;
@@ -368,7 +369,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
                 .isInstanceOf(FlowableEngineConnectionProvider.class);
         assertThat(engineOperationServiceProvider.getActivityService()).isInstanceOf(FlowableActivityServiceImpl.class);
         assertThat(engineOperationServiceProvider.getBatchService()).isInstanceOf(NoopBatchServiceImpl.class);
-        assertThat(engineOperationServiceProvider.getDashboardService(engine)).isInstanceOf(NoopDashboardServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getDashboardService(engine)).isInstanceOf(FlowableDashboardServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDecisionDefinitionService())
                 .isInstanceOf(NoopDecisionDefinitionServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDecisionInstanceService())

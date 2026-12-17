@@ -101,6 +101,6 @@ public class ActivateJobGridAction extends ListDataComponentAction<ActivateJobGr
 
     protected boolean isAvailableByEngineType() {
         EngineType selectedEngineType = engineService.getSelectedEngineType();
-        return selectedEngineType == null || selectedEngineType.supportsJobManagementUi();
+        return selectedEngineType == null || selectedEngineType.supportsJobSuspension();
     }
 }
