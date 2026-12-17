@@ -9,6 +9,7 @@ import io.flowset.control.entity.engine.BpmEngine;
 import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.service.activity.ActivityService;
 import io.flowset.control.service.activity.impl.Camunda7ActivityServiceImpl;
+import io.flowset.control.service.activity.impl.FlowableActivityServiceImpl;
 import io.flowset.control.service.activity.impl.NoopActivityServiceImpl;
 import io.flowset.control.service.batch.BatchService;
 import io.flowset.control.service.batch.impl.Camunda7BatchServiceImpl;
@@ -196,15 +197,15 @@ public class EngineOperationServiceProvider {
     }
 
     /**
-     * Registers Flowable. The connection provider and read-only deployment, process-definition, process-instance,
-     * user-task and variable services talk to the engine. Every other service is the {@code Noop} implementation, so a
-     * screen that reaches it gets an empty result instead of {@link IllegalStateException}. Camunda-only actions and
-     * tabs stay hidden because Flowable is not Camunda 7-compatible.
+     * Registers Flowable. The connection provider and read-only activity, deployment, process-definition,
+     * process-instance, user-task and variable services talk to the engine. Every other service is the {@code Noop}
+     * implementation, so a screen that reaches it gets an empty result instead of {@link IllegalStateException}.
+     * Camunda-only actions and tabs stay hidden because Flowable is not Camunda 7-compatible.
      */
     protected void initFlowableServices() {
         EngineType key = EngineType.FLOWABLE;
         connectionProviderMap.put(key, applicationContext.getBean(FlowableEngineConnectionProvider.class));
-        activityServiceMap.put(key, applicationContext.getBean(NoopActivityServiceImpl.class));
+        activityServiceMap.put(key, applicationContext.getBean(FlowableActivityServiceImpl.class));
         batchServiceMap.put(key, applicationContext.getBean(NoopBatchServiceImpl.class));
         dashboardServiceMap.put(key, applicationContext.getBean(NoopDashboardServiceImpl.class));
         decisionDefinitionServiceMap.put(key, applicationContext.getBean(NoopDecisionDefinitionServiceImpl.class));

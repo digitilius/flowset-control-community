@@ -153,6 +153,39 @@ public interface FlowableProcessApiClient {
             @RequestBody Map<String, String> queryRequest,
             @RequestParam(value = "start", required = false) Integer start,
             @RequestParam(value = "size", required = false) Integer size);
+
+    /**
+     * One page of historic activity instances. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/historic-activity-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableHistoricActivityInstance>> queryHistoricActivityInstances(
+            @RequestBody FlowableHistoricActivityInstanceQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    /**
+     * One page of runtime activity instances. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/activity-instances", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableHistoricActivityInstance>> queryActivityInstances(
+            @RequestBody FlowableActivityInstanceQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    /**
+     * One page of executions. Filters are sent in the JSON body, paging and sort in query parameters.
+     */
+    @PostMapping(value = "/query/executions", consumes = "application/json", produces = "application/json")
+    ResponseEntity<FlowableDataResponse<FlowableExecution>> queryExecutions(
+            @RequestBody FlowableExecutionQueryRequest queryRequest,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
     /**
      * One page of runtime variable instances. Filters are sent in the JSON body, paging and sort in query parameters.
      */

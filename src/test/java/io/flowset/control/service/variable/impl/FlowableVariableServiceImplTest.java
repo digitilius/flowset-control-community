@@ -16,6 +16,8 @@ import io.flowset.control.mapper.FlowableVariableMapper;
 import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDataResponse;
+import io.flowset.control.restsupport.flowable.FlowableExecution;
+import io.flowset.control.restsupport.flowable.FlowableExecutionQueryRequest;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableHistoricActivityInstance;
 import io.flowset.control.restsupport.flowable.FlowableHistoricProcessInstance;
@@ -69,6 +71,7 @@ class FlowableVariableServiceImplTest {
     private final AtomicReference<FeignClientCreationContext<?>> capturedContext = new AtomicReference<>();
     private final List<VariableQueryCall> queryCalls = new ArrayList<>();
     private final List<VariableQueryCall> historicQueryCalls = new ArrayList<>();
+    private final List<ExecutionQueryCall> executionQueryCalls = new ArrayList<>();
     private final AtomicReference<Map<String, String>> activityRequestBody = new AtomicReference<>();
     private final AtomicReference<Integer> activityStart = new AtomicReference<>();
     private final AtomicReference<Integer> activitySize = new AtomicReference<>();
@@ -77,6 +80,7 @@ class FlowableVariableServiceImplTest {
     private FlowableVariableServiceImpl service;
     private Function<VariableQueryCall, FlowableDataResponse<FlowableVariableInstanceResponse>> queryResponder;
     private Function<VariableQueryCall, FlowableDataResponse<FlowableVariableInstanceResponse>> historicQueryResponder;
+    private Function<String, List<FlowableExecution>> executionResponder;
 
     @BeforeEach
     void setUp() {
@@ -117,8 +121,16 @@ class FlowableVariableServiceImplTest {
 
         queryCalls.clear();
         historicQueryCalls.clear();
+        executionQueryCalls.clear();
         queryResponder = call -> variablePage(List.of(), 0);
         historicQueryResponder = call -> variablePage(List.of(), 0);
+        executionResponder = parentId -> List.of();
+        when(api.queryExecutions(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            FlowableExecutionQueryRequest request = invocation.getArgument(0);
+            executionQueryCalls.add(new ExecutionQueryCall(request.getParentId(),
+                    invocation.getArgument(1), invocation.getArgument(2)));
+            return ResponseEntity.ok(executionPage(executionResponder.apply(request.getParentId())));
+        });
         when(api.queryVariableInstances(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
             VariableQueryCall call = variableQueryCall(invocation);
             queryCalls.add(call);
@@ -275,6 +287,244 @@ class FlowableVariableServiceImplTest {
             assertThat(call.request().getProcessInstanceId()).isEqualTo("pi-1");
         });
         verify(api, times(2)).queryHistoricActivityInstances(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Plain activity keeps a single execution variable query after checking child executions")
+    void givenPlainActivity_whenFindRuntimeVariablesAndCount_thenSingleExecutionQueried() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-plain", null, "exec-1", "userTask")))));
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-plain");
+        queryResponder = call -> variablePage(
+                List.of(variable("var-1", "pi-1", null, "exec-1", "amount")), 1);
+
+        List<VariableInstanceData> result = service.findRuntimeVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getRuntimeVariablesCount(filter);
+
+        assertThat(result).extracting(VariableInstanceData::getId).containsExactly("var-1");
+        assertThat(count).isEqualTo(1);
+        assertThat(queryCalls).hasSize(2).allSatisfy(call ->
+                assertThat(call.request().getExecutionId()).isEqualTo("exec-1"));
+        assertThat(executionQueryCalls).extracting(ExecutionQueryCall::parentId)
+                .containsOnly("exec-1");
+    }
+
+    @Test
+    @DisplayName("Subprocess scope merges and deduplicates variables from scope and child executions")
+    void givenSubprocessActivity_whenFindRuntimeVariablesAndCount_thenScopeAndChildrenMergedAndDeduplicated() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-sub", null, "exec-scope", "subProcess")))));
+        executionResponder = parentId -> switch (parentId) {
+            case "exec-scope" -> List.of(
+                    execution("exec-child-1", "exec-scope"),
+                    execution("exec-child-2", "exec-scope"));
+            default -> List.of();
+        };
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-sub");
+        filter.setProcessInstanceId("pi-1");
+        filter.setVariableName("amount");
+        queryResponder = call -> switch (call.request().getExecutionId()) {
+            case "exec-scope" -> variablePage(List.of(
+                    variable("var-1", "pi-1", null, "exec-scope", "amount"),
+                    variable("var-2", "pi-1", null, "exec-scope", "amount")), 2);
+            case "exec-child-1" -> variablePage(List.of(
+                    variable("var-2", "pi-1", null, "exec-child-1", "amount"),
+                    variable("var-3", "pi-1", null, "exec-child-1", "amount")), 2);
+            case "exec-child-2" -> variablePage(List.of(
+                    variable("var-4", "pi-1", null, "exec-child-2", "amount")), 1);
+            default -> variablePage(List.of(), 0);
+        };
+
+        List<VariableInstanceData> result = service.findRuntimeVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getRuntimeVariablesCount(filter);
+
+        assertThat(result).extracting(VariableInstanceData::getId)
+                .containsExactly("var-1", "var-2", "var-3", "var-4");
+        assertThat(count).isEqualTo(4);
+        assertThat(queryCalls).hasSize(6).allSatisfy(call -> {
+            assertThat(call.request().getProcessInstanceId()).isEqualTo("pi-1");
+            assertThat(call.request().getVariableName()).isEqualTo("amount");
+            assertThat(call.start()).isZero();
+            assertThat(call.size()).isEqualTo(500);
+        });
+        assertThat(queryCalls.stream().map(call -> call.request().getExecutionId()).distinct().toList())
+                .containsExactly("exec-scope", "exec-child-1", "exec-child-2");
+        assertThat(executionQueryCalls.subList(0, 3)).extracting(ExecutionQueryCall::parentId)
+                .containsExactly("exec-scope", "exec-child-1", "exec-child-2");
+    }
+
+    @Test
+    @DisplayName("Multi-instance subprocess collects direct children and grandchildren up to depth two")
+    void givenMultiInstanceSubprocess_whenFindRuntimeVariables_thenDescendantsUpToDepthTwoQueried() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-mi", null, "exec-mi-root", "subProcess")))));
+        executionResponder = parentId -> switch (parentId) {
+            case "exec-mi-root" -> List.of(
+                    execution("exec-instance-1", "exec-mi-root"),
+                    execution("exec-instance-2", "exec-mi-root"));
+            case "exec-instance-1" -> List.of(execution("exec-inner-1", "exec-instance-1"));
+            case "exec-instance-2" -> List.of(execution("exec-inner-2", "exec-instance-2"));
+            default -> List.of();
+        };
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-mi");
+        queryResponder = call -> switch (call.request().getExecutionId()) {
+            case "exec-mi-root" -> variablePage(List.of(
+                    variable("v-root", "pi-1", null, "exec-mi-root", "root")), 1);
+            case "exec-instance-1" -> variablePage(List.of(
+                    variable("v-1", "pi-1", null, "exec-instance-1", "one")), 1);
+            case "exec-instance-2" -> variablePage(List.of(
+                    variable("v-2", "pi-1", null, "exec-instance-2", "two")), 1);
+            case "exec-inner-1" -> variablePage(List.of(
+                    variable("v-3", "pi-1", null, "exec-inner-1", "three")), 1);
+            case "exec-inner-2" -> variablePage(List.of(
+                    variable("v-4", "pi-1", null, "exec-inner-2", "four")), 1);
+            default -> variablePage(List.of(), 0);
+        };
+
+        List<VariableInstanceData> result = service.findRuntimeVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+
+        assertThat(result).extracting(VariableInstanceData::getId)
+                .containsExactly("v-root", "v-1", "v-2", "v-3", "v-4");
+        assertThat(queryCalls.stream().map(call -> call.request().getExecutionId()).distinct().toList())
+                .containsExactly("exec-mi-root", "exec-instance-1", "exec-instance-2",
+                        "exec-inner-1", "exec-inner-2");
+        assertThat(executionQueryCalls).extracting(ExecutionQueryCall::parentId)
+                .containsExactly("exec-mi-root", "exec-instance-1", "exec-instance-2");
+    }
+
+    @Test
+    @DisplayName("Non-scope activity type with child executions is treated as a scope")
+    void givenNonScopeTypeWithChildExecutions_whenFindRuntimeVariables_thenChildrenIncluded() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-body", null, "exec-root", "userTask")))));
+        executionResponder = parentId -> "exec-root".equals(parentId)
+                ? List.of(execution("exec-child", "exec-root"))
+                : List.of();
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-body");
+        queryResponder = call -> switch (call.request().getExecutionId()) {
+            case "exec-root" -> variablePage(List.of(
+                    variable("v-root", "pi-1", null, "exec-root", "root")), 1);
+            case "exec-child" -> variablePage(List.of(
+                    variable("v-child", "pi-1", null, "exec-child", "child")), 1);
+            default -> variablePage(List.of(), 0);
+        };
+
+        List<VariableInstanceData> result = service.findRuntimeVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+
+        assertThat(result).extracting(VariableInstanceData::getId).containsExactly("v-root", "v-child");
+        assertThat(queryCalls.stream().map(call -> call.request().getExecutionId()).distinct().toList())
+                .containsExactly("exec-root", "exec-child");
+    }
+
+    @Test
+    @DisplayName("Scope variables are sorted and paged client-side after merging")
+    void givenSubprocessWithPagingAndSort_whenFindRuntimeVariables_thenMergedSortedAndPaged() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-sub", null, "exec-scope", "subProcess")))));
+        executionResponder = parentId -> "exec-scope".equals(parentId)
+                ? List.of(execution("exec-child", "exec-scope"))
+                : List.of();
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-sub");
+        filter.setProcessInstanceId("pi-1");
+        queryResponder = call -> switch (call.request().getExecutionId()) {
+            case "exec-scope" -> variablePage(List.of(
+                    variable("var-b", "pi-1", null, "exec-scope", "d"),
+                    variable("var-a", "pi-1", null, "exec-scope", "b")), 2);
+            case "exec-child" -> variablePage(List.of(
+                    variable("var-d", "pi-1", null, "exec-child", "c"),
+                    variable("var-c", "pi-1", null, "exec-child", "a")), 2);
+            default -> variablePage(List.of(), 0);
+        };
+
+        List<VariableInstanceData> result = service.findRuntimeVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(1)
+                .setMaxResults(2)
+                .setSort(Sort.by(Sort.Direction.DESC, "name")));
+        long count = service.getRuntimeVariablesCount(filter);
+
+        assertThat(result).extracting(VariableInstanceData::getId).containsExactly("var-d", "var-a");
+        assertThat(count).isEqualTo(4);
+        assertThat(queryCalls).hasSize(4).allSatisfy(call -> {
+            assertThat(call.start()).isZero();
+            assertThat(call.size()).isEqualTo(500);
+            assertThat(call.sort()).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("Not-found child execution lookup is treated as no children")
+    void givenChildExecutionNotFound_whenFindRuntimeVariables_thenScopeExecutionStillQueried() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-sub", null, "exec-scope", "subProcess")))));
+        RemoteProcessEngineException notFound = new RemoteProcessEngineException("Not found")
+                .withEngineExceptionType("Not found")
+                .withResponseMessage("Could not find executions");
+        org.mockito.Mockito.doThrow(notFound).when(api)
+                .queryExecutions(any(), any(), any(), any(), any());
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-sub");
+        queryResponder = call -> variablePage(List.of(
+                variable("var-1", "pi-1", null, "exec-scope", "amount")), 1);
+
+        List<VariableInstanceData> result = service.findRuntimeVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getRuntimeVariablesCount(filter);
+
+        assertThat(result).extracting(VariableInstanceData::getId).containsExactly("var-1");
+        assertThat(count).isEqualTo(1);
+        assertThat(queryCalls).hasSize(2).allSatisfy(call ->
+                assertThat(call.request().getExecutionId()).isEqualTo("exec-scope"));
+    }
+
+    @Test
+    @DisplayName("Historic subprocess scope merges variables from scope and child executions")
+    void givenHistoricSubprocessActivity_whenFindHistoricVariablesAndCount_thenScopeAndChildrenMerged() {
+        when(api.queryHistoricActivityInstances(any(), any(), any())).thenReturn(ResponseEntity.ok(
+                activityPage(List.of(activity("act-sub", null, "exec-scope", "subProcess")))));
+        executionResponder = parentId -> "exec-scope".equals(parentId)
+                ? List.of(execution("exec-child", "exec-scope"))
+                : List.of();
+        VariableFilter filter = new VariableFilter();
+        filter.setActivityInstanceId("act-sub");
+        historicQueryResponder = call -> switch (call.request().getExecutionId()) {
+            case "exec-scope" -> variablePage(List.of(
+                    variable("hvar-1", "pi-1", null, "exec-scope", "amount")), 1);
+            case "exec-child" -> variablePage(List.of(
+                    variable("hvar-1", "pi-1", null, "exec-child", "amount"),
+                    variable("hvar-2", "pi-1", null, "exec-child", "total")), 2);
+            default -> variablePage(List.of(), 0);
+        };
+
+        List<HistoricVariableInstanceData> result = service.findHistoricVariables(new VariableLoadContext()
+                .setFilter(filter)
+                .setFirstResult(0)
+                .setMaxResults(10));
+        long count = service.getHistoricVariablesCount(filter);
+
+        assertThat(result).extracting(HistoricVariableInstanceData::getId)
+                .containsExactly("hvar-1", "hvar-2");
+        assertThat(count).isEqualTo(2);
+        assertThat(historicQueryCalls).hasSize(4);
     }
 
     @Test
@@ -1226,6 +1476,28 @@ class FlowableVariableServiceImplTest {
         return activity;
     }
 
+    private static FlowableHistoricActivityInstance activity(String id, String taskId, String executionId,
+                                                             String activityType) {
+        FlowableHistoricActivityInstance activity = activity(id, taskId, executionId);
+        activity.setActivityType(activityType);
+        return activity;
+    }
+
+    private static FlowableDataResponse<FlowableExecution> executionPage(List<FlowableExecution> rows) {
+        FlowableDataResponse<FlowableExecution> response = new FlowableDataResponse<>();
+        response.setData(rows);
+        response.setTotal(rows.size());
+        response.setSize(rows.size());
+        return response;
+    }
+
+    private static FlowableExecution execution(String id, String parentId) {
+        FlowableExecution execution = new FlowableExecution();
+        execution.setId(id);
+        execution.setParentId(parentId);
+        return execution;
+    }
+
     private static FlowableHistoricProcessInstance historicProcess(String id, String tenantId) {
         FlowableHistoricProcessInstance process = new FlowableHistoricProcessInstance();
         process.setId(id);
@@ -1240,5 +1512,8 @@ class FlowableVariableServiceImplTest {
 
     private record VariableQueryCall(FlowableVariableQueryRequest request, Integer start, Integer size,
                                      String sort, String order) {
+    }
+
+    private record ExecutionQueryCall(String parentId, Integer start, Integer size) {
     }
 }

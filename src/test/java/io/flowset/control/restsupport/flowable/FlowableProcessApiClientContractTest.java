@@ -989,6 +989,207 @@ class FlowableProcessApiClientContractTest {
         assertThat(result).containsExactly(bytes);
     }
 
+    @Test
+    @DisplayName("Typed historic activity query sends filters in JSON body with paging/sort and decodes all response fields")
+    void givenTypedHistoricActivityQuery_whenQueryHistoricActivityInstances_thenPostBodyQueryParamsAndResponseMapped()
+            throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if ("POST".equals(exchange.getRequestMethod()) && "/query/historic-activity-instances".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"act-1","activityId":"approveTask","activityName":"Approve invoice","activityType":"userTask","processDefinitionId":"invoice:3:abc","processInstanceId":"pi-1","executionId":"exec-1","taskId":"task-9","calledProcessInstanceId":"called-1","assignee":"kermit","startTime":"2024-01-01T10:00:00Z","endTime":"2024-01-02T10:00:00Z","durationInMillis":86400000,"tenantId":"tenant-a"}],"total":1,"start":2,"size":25}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableHistoricActivityInstanceQueryRequest request = new FlowableHistoricActivityInstanceQueryRequest();
+        request.setActivityInstanceId("act-1");
+        request.setActivityId("approveTask");
+        request.setActivityName("Approve invoice");
+        request.setActivityType("userTask");
+        request.setExecutionId("exec-1");
+        request.setFinished(true);
+        request.setTaskAssignee("kermit");
+        request.setProcessInstanceId("pi-1");
+        request.setProcessInstanceIds(new LinkedHashSet<>(List.of("pi-a", "pi-b")));
+        request.setProcessDefinitionId("invoice:3:abc");
+        request.setTenantId("tenant-a");
+        request.setTenantIdLike("tenant-%");
+        request.setWithoutTenantId(false);
+
+        FlowableDataResponse<FlowableHistoricActivityInstance> page = client().queryHistoricActivityInstances(
+                request, 2, 25, "startTime", "desc").getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/historic-activity-instances");
+        assertThat(query.get()).contains("start=2", "size=25", "sort=startTime", "order=desc");
+        assertThat(contentType.get()).contains("application/json");
+        assertThat(body.get()).contains("\"activityInstanceId\":\"act-1\"",
+                        "\"activityId\":\"approveTask\"",
+                        "\"activityName\":\"Approve invoice\"",
+                        "\"activityType\":\"userTask\"",
+                        "\"executionId\":\"exec-1\"",
+                        "\"finished\":true",
+                        "\"taskAssignee\":\"kermit\"",
+                        "\"processInstanceId\":\"pi-1\"",
+                        "\"processInstanceIds\":[\"pi-a\",\"pi-b\"]",
+                        "\"processDefinitionId\":\"invoice:3:abc\"",
+                        "\"tenantId\":\"tenant-a\"",
+                        "\"tenantIdLike\":\"tenant-%\"",
+                        "\"withoutTenantId\":false")
+                .doesNotContain("unfinished");
+        assertThat(page).isNotNull();
+        assertThat(page.getTotal()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
+        FlowableHistoricActivityInstance activity = page.getData().getFirst();
+        assertThat(activity.getId()).isEqualTo("act-1");
+        assertThat(activity.getActivityId()).isEqualTo("approveTask");
+        assertThat(activity.getActivityName()).isEqualTo("Approve invoice");
+        assertThat(activity.getActivityType()).isEqualTo("userTask");
+        assertThat(activity.getProcessDefinitionId()).isEqualTo("invoice:3:abc");
+        assertThat(activity.getProcessInstanceId()).isEqualTo("pi-1");
+        assertThat(activity.getExecutionId()).isEqualTo("exec-1");
+        assertThat(activity.getTaskId()).isEqualTo("task-9");
+        assertThat(activity.getCalledProcessInstanceId()).isEqualTo("called-1");
+        assertThat(activity.getAssignee()).isEqualTo("kermit");
+        assertThat(activity.getStartTime()).isEqualTo("2024-01-01T10:00:00Z");
+        assertThat(activity.getEndTime()).isEqualTo("2024-01-02T10:00:00Z");
+        assertThat(activity.getDurationInMillis()).isEqualTo(86400000L);
+        assertThat(activity.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Runtime activity query uses POST /query/activity-instances with JSON body, paging params and response envelope")
+    void givenRuntimeActivityQueryRequest_whenQueryActivityInstances_thenPostBodyQueryParamsAndResponseMapped()
+            throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if ("POST".equals(exchange.getRequestMethod()) && "/query/activity-instances".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"act-1","activityId":"approveTask","activityName":"Approve invoice","activityType":"userTask","processDefinitionId":"invoice:3:abc","processInstanceId":"pi-1","executionId":"exec-1","tenantId":"tenant-a"}],"total":1,"start":0,"size":10}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableActivityInstanceQueryRequest request = new FlowableActivityInstanceQueryRequest();
+        request.setActivityInstanceId("act-1");
+        request.setActivityId("approveTask");
+        request.setActivityName("Approve invoice");
+        request.setActivityType("userTask");
+        request.setExecutionId("exec-1");
+        request.setFinished(false);
+        request.setProcessInstanceId("pi-1");
+        request.setProcessInstanceIds(new LinkedHashSet<>(List.of("pi-a", "pi-b")));
+        request.setProcessDefinitionId("invoice:3:abc");
+        request.setTenantId("tenant-a");
+
+        FlowableDataResponse<FlowableHistoricActivityInstance> page = client().queryActivityInstances(
+                request, 0, 10, "startTime", "asc").getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/activity-instances");
+        assertThat(query.get()).contains("start=0", "size=10", "sort=startTime", "order=asc");
+        assertThat(contentType.get()).contains("application/json");
+        assertThat(body.get()).contains("\"activityInstanceId\":\"act-1\"",
+                "\"activityId\":\"approveTask\"",
+                "\"activityName\":\"Approve invoice\"",
+                "\"activityType\":\"userTask\"",
+                "\"executionId\":\"exec-1\"",
+                "\"finished\":false",
+                "\"processInstanceId\":\"pi-1\"",
+                "\"processInstanceIds\":[\"pi-a\",\"pi-b\"]",
+                "\"processDefinitionId\":\"invoice:3:abc\"",
+                "\"tenantId\":\"tenant-a\"");
+        assertThat(page).isNotNull();
+        assertThat(page.getData()).hasSize(1);
+        FlowableHistoricActivityInstance activity = page.getData().getFirst();
+        assertThat(activity.getId()).isEqualTo("act-1");
+        assertThat(activity.getActivityId()).isEqualTo("approveTask");
+        assertThat(activity.getActivityType()).isEqualTo("userTask");
+        assertThat(activity.getTenantId()).isEqualTo("tenant-a");
+    }
+
+    @Test
+    @DisplayName("Execution query uses POST /query/executions with JSON body, paging params and response envelope")
+    void givenExecutionQueryRequest_whenQueryExecutions_thenPostBodyQueryParamsAndResponseMapped() throws IOException {
+        AtomicReference<String> method = new AtomicReference<>();
+        AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> contentType = new AtomicReference<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        server = server((exchange, path) -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            query.set(exchange.getRequestURI().getRawQuery());
+            contentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            if ("POST".equals(exchange.getRequestMethod()) && "/query/executions".equals(path)) {
+                write(exchange, 200, """
+                        {"data":[{"id":"exec-1","parentId":"exec-parent","superExecutionId":"exec-super","processInstanceId":"pi-1","suspended":true,"activityId":"subProcess","tenantId":"tenant-a"}],"total":1,"start":1,"size":5}
+                        """);
+                return;
+            }
+            write(exchange, 404, "{\"message\":\"Not found\"}");
+        });
+
+        FlowableExecutionQueryRequest request = new FlowableExecutionQueryRequest();
+        request.setId("exec-1");
+        request.setProcessInstanceId("pi-1");
+        request.setActivityId("subProcess");
+        request.setParentId("exec-parent");
+        request.setProcessDefinitionId("invoice:3:abc");
+        request.setProcessDefinitionKey("invoice");
+        request.setTenantId("tenant-a");
+
+        FlowableDataResponse<FlowableExecution> page = client().queryExecutions(
+                request, 1, 5, "id", "asc").getBody();
+
+        assertThat(method.get()).isEqualTo("POST");
+        assertThat(rawPath.get()).isEqualTo("/query/executions");
+        assertThat(query.get()).contains("start=1", "size=5", "sort=id", "order=asc");
+        assertThat(contentType.get()).contains("application/json");
+        assertThat(body.get()).contains("\"id\":\"exec-1\"",
+                "\"processInstanceId\":\"pi-1\"",
+                "\"activityId\":\"subProcess\"",
+                "\"parentId\":\"exec-parent\"",
+                "\"processDefinitionId\":\"invoice:3:abc\"",
+                "\"processDefinitionKey\":\"invoice\"",
+                "\"tenantId\":\"tenant-a\"");
+        assertThat(page).isNotNull();
+        assertThat(page.getTotal()).isEqualTo(1);
+        assertThat(page.getData()).hasSize(1);
+        FlowableExecution execution = page.getData().getFirst();
+        assertThat(execution.getId()).isEqualTo("exec-1");
+        assertThat(execution.getParentId()).isEqualTo("exec-parent");
+        assertThat(execution.getSuperExecutionId()).isEqualTo("exec-super");
+        assertThat(execution.getProcessInstanceId()).isEqualTo("pi-1");
+        assertThat(execution.getSuspended()).isTrue();
+        assertThat(execution.getActivityId()).isEqualTo("subProcess");
+        assertThat(execution.getTenantId()).isEqualTo("tenant-a");
+    }
+
     private FlowableProcessApiClient client() {
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         RequestInterceptor basic = template -> template.header("Authorization", "Basic " + Base64.getEncoder()
