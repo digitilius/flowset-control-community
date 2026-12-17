@@ -51,6 +51,7 @@ import io.flowset.control.service.processinstance.impl.NoopMigrationServiceImpl;
 import io.flowset.control.service.processinstance.impl.NoopProcessInstanceServiceImpl;
 import io.flowset.control.service.usertask.UserTaskService;
 import io.flowset.control.service.usertask.impl.Camunda7UserTaskServiceImpl;
+import io.flowset.control.service.usertask.impl.FlowableUserTaskServiceImpl;
 import io.flowset.control.service.usertask.impl.NoopUserTaskServiceImpl;
 import io.flowset.control.service.variable.VariableService;
 import io.flowset.control.service.variable.impl.Camunda7VariableServiceImpl;
@@ -379,7 +380,8 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
                 .isInstanceOf(FlowableProcessDefinitionServiceImpl.class);
         assertThat(engineOperationServiceProvider.getProcessInstanceService())
                 .isInstanceOf(FlowableProcessInstanceServiceImpl.class);
-        assertThat(engineOperationServiceProvider.getUserTaskService()).isInstanceOf(NoopUserTaskServiceImpl.class);
+        assertThat(engineOperationServiceProvider.getUserTaskService())
+                .isInstanceOf(FlowableUserTaskServiceImpl.class);
         assertThat(engineOperationServiceProvider.getVariableService()).isInstanceOf(NoopVariableServiceImpl.class);
     }
 
