@@ -46,6 +46,7 @@ import io.flowset.control.service.processinstance.MigrationService;
 import io.flowset.control.service.processinstance.ProcessInstanceService;
 import io.flowset.control.service.processinstance.impl.Camunda7MigrationServiceImpl;
 import io.flowset.control.service.processinstance.impl.Camunda7ProcessInstanceServiceImpl;
+import io.flowset.control.service.processinstance.impl.FlowableProcessInstanceServiceImpl;
 import io.flowset.control.service.processinstance.impl.NoopMigrationServiceImpl;
 import io.flowset.control.service.processinstance.impl.NoopProcessInstanceServiceImpl;
 import io.flowset.control.service.usertask.UserTaskService;
@@ -350,7 +351,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
     }
 
     @Test
-    @DisplayName("Flowable connection provider, deployment and process definition services and remaining noop services returned")
+    @DisplayName("Flowable connection provider, deployment, process definition and process instance services and remaining noop services returned")
     void givenSelectedFlowableEngine_whenGetServices_thenFlowableServicesAndOtherNoopServicesReturned() {
         //given
         BpmEngine engine = controlTestDataCreator.createRandomBpmEngine("Flowable", true);
@@ -377,7 +378,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
         assertThat(engineOperationServiceProvider.getProcessDefinitionService())
                 .isInstanceOf(FlowableProcessDefinitionServiceImpl.class);
         assertThat(engineOperationServiceProvider.getProcessInstanceService())
-                .isInstanceOf(NoopProcessInstanceServiceImpl.class);
+                .isInstanceOf(FlowableProcessInstanceServiceImpl.class);
         assertThat(engineOperationServiceProvider.getUserTaskService()).isInstanceOf(NoopUserTaskServiceImpl.class);
         assertThat(engineOperationServiceProvider.getVariableService()).isInstanceOf(NoopVariableServiceImpl.class);
     }
