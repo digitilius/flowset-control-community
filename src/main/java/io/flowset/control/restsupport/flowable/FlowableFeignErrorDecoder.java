@@ -12,6 +12,7 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -54,12 +55,57 @@ public class FlowableFeignErrorDecoder implements ErrorDecoder {
         }
 
         String detail = StringUtils.isNotBlank(error.getException()) ? error.getException() : error.getMessage();
+        if (StringUtils.isBlank(detail)) {
+            detail = response.reason();
+        }
+        int httpStatus = response.status();
+        String errorInfoMessage = error.getMessage();
+        String responseMessage = labelContradictsStatus(httpStatus, errorInfoMessage)
+                ? formatResponseMessage(httpStatus, detail)
+                : detail;
         Exception transport = defaultErrorDecoder.decode(methodKey, buffered);
+        int causeStatus = transport instanceof feign.FeignException feignException
+                ? feignException.status()
+                : httpStatus;
         return new RemoteProcessEngineException(
-                "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, detail), transport)
-                .withResponseMessage(detail)
-                .withEngineExceptionType(error.getMessage())
-                .withHttpStatus(response.status());
+                "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, responseMessage), transport)
+                .withResponseMessage(responseMessage)
+                .withEngineExceptionType(summaryLabel(httpStatus, errorInfoMessage))
+                .withHttpStatus(causeStatus >= 0 ? causeStatus : httpStatus);
+    }
+
+    protected static String formatResponseMessage(int httpStatus, String detail) {
+        return "HTTP %d: %s".formatted(httpStatus, StringUtils.defaultString(detail));
+    }
+
+    /**
+     * Uses Flowable's {@code message} as the short label unless it clearly belongs to another HTTP status
+     * (e.g. {@code Forbidden} on a {@code 406 Not Acceptable} response).
+     */
+    protected static String summaryLabel(int httpStatus, @Nullable String errorInfoMessage) {
+        if (StringUtils.isBlank(errorInfoMessage)) {
+            return "HTTP " + httpStatus;
+        }
+        if (labelContradictsStatus(httpStatus, errorInfoMessage)) {
+            return "HTTP " + httpStatus;
+        }
+        return errorInfoMessage;
+    }
+
+    protected static boolean labelContradictsStatus(int httpStatus, @Nullable String errorInfoMessage) {
+        if (StringUtils.isBlank(errorInfoMessage)) {
+            return false;
+        }
+        if (httpStatus != 403 && StringUtils.containsIgnoreCase(errorInfoMessage, "Forbidden")) {
+            return true;
+        }
+        if (httpStatus != 401 && StringUtils.containsIgnoreCase(errorInfoMessage, "Unauthorized")) {
+            return true;
+        }
+        if (httpStatus != 404 && StringUtils.containsIgnoreCase(errorInfoMessage, "Not found")) {
+            return true;
+        }
+        return false;
     }
 
     protected FlowableErrorResponse readError(byte[] body) {

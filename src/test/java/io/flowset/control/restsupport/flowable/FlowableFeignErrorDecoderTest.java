@@ -36,6 +36,21 @@ class FlowableFeignErrorDecoderTest {
     }
 
     @Test
+    @DisplayName("Misleading ErrorInfo label does not mask the HTTP status")
+    void givenNotAcceptableWithForbiddenMessage_whenDecode_thenHttpStatusReflected() {
+        Response response = response(406, "{\"message\":\"Forbidden\",\"exception\":\"[403]\"}");
+
+        Exception decoded = decoder.decode("FlowableDmnApiClient#getDecisionResourceData(String)", response);
+
+        assertThat(decoded).isInstanceOf(RemoteProcessEngineException.class);
+        RemoteProcessEngineException engineException = (RemoteProcessEngineException) decoded;
+        assertThat(engineException.getHttpStatus()).isEqualTo(406);
+        assertThat(engineException.getEngineExceptionType()).isEqualTo("HTTP 406");
+        assertThat(engineException.getResponseMessage()).isEqualTo("HTTP 406: [403]");
+        assertThat(engineException.getEngineExceptionMessage()).doesNotContain("Forbidden: [403]");
+    }
+
+    @Test
     @DisplayName("A body that is not ErrorInfo is left to the default decoder")
     void givenPlainText_whenDecode_thenFeignExceptionReturned() {
         Response response = response(401, "Unauthorized");

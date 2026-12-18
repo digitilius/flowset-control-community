@@ -41,6 +41,9 @@ import io.flowset.control.service.deployment.DeploymentFileOutcome;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.entity.deployment.DeploymentResourceStatus;
 import io.flowset.control.service.engine.EngineTenantProvider;
+import io.flowset.control.entity.decisiondefinition.DecisionDefinitionData;
+import io.flowset.control.view.decisiondefinition.DecisionDefinitionDetailView;
+import io.flowset.control.view.decisiondefinition.DecisionDefinitionListView;
 import io.flowset.control.view.deploymentdata.DeploymentDetailView;
 import io.flowset.control.view.deploymenterror.DeploymentErrorDialogView;
 import io.flowset.control.view.deploymenterror.ResourceDeploymentReportFactory;
@@ -355,7 +358,7 @@ public class DeploymentUploadView extends StandardView {
                             messageBundle.getMessage("deploymentUnchanged.description"))
                     .withType(Notifications.Type.WARNING)
                     .show();
-            closeAndNavigate(deploymentId);
+            closeAndNavigate(result);
             return;
         }
 
@@ -385,7 +388,7 @@ public class DeploymentUploadView extends StandardView {
         notifications.create(messageBundle.getMessage("deploymentCreated"), summary)
                 .withType(Notifications.Type.SUCCESS)
                 .show();
-        closeAndNavigate(deploymentId);
+        closeAndNavigate(result);
     }
 
     @Nullable
@@ -419,11 +422,40 @@ public class DeploymentUploadView extends StandardView {
                 && result.getDeploymentTime().isBefore(deployStart);
     }
 
-    protected void closeAndNavigate(@Nullable String deploymentId) {
-        if (StringUtils.isNotBlank(deploymentId)) {
-            ViewControllerUtils.setViewCloseDelegate(this, view -> navigateToDeployment(deploymentId));
+    protected void closeAndNavigate(@Nullable CreatedDeployment result) {
+        Runnable navigation = resolvePostUploadNavigation(result);
+        if (navigation != null) {
+            ViewControllerUtils.setViewCloseDelegate(this, view -> navigation.run());
         }
         close(StandardOutcome.SAVE);
+    }
+
+    @Nullable
+    protected Runnable resolvePostUploadNavigation(@Nullable CreatedDeployment result) {
+        if (result == null) {
+            return null;
+        }
+        if (shouldNavigateToDecisionsAfterUpload(result)) {
+            List<String> decisionIds = result.getDeployedDecisionDefinitions();
+            if (decisionIds.size() == 1) {
+                String decisionId = decisionIds.getFirst();
+                return () -> navigateToDecisionDefinition(decisionId);
+            }
+            return this::navigateToDecisionDefinitions;
+        }
+        String deploymentId = result.getId();
+        if (StringUtils.isNotBlank(deploymentId)) {
+            return () -> navigateToDeployment(deploymentId);
+        }
+        return null;
+    }
+
+    protected boolean shouldNavigateToDecisionsAfterUpload(CreatedDeployment result) {
+        if (engineService.getSelectedEngineType() != EngineType.FLOWABLE) {
+            return false;
+        }
+        return result.getDeployedProcessDefinitions().isEmpty()
+                && !result.getDeployedDecisionDefinitions().isEmpty();
     }
 
     @Nullable
@@ -455,6 +487,20 @@ public class DeploymentUploadView extends StandardView {
         viewNavigators.detailView(this, DeploymentData.class)
                 .withViewClass(DeploymentDetailView.class)
                 .withRouteParameters(new RouteParameters("id", deploymentId))
+                .withBackwardNavigation(false)
+                .navigate();
+    }
+
+    protected void navigateToDecisionDefinitions() {
+        viewNavigators.view(this, DecisionDefinitionListView.class)
+                .withBackwardNavigation(false)
+                .navigate();
+    }
+
+    protected void navigateToDecisionDefinition(String decisionDefinitionId) {
+        viewNavigators.detailView(this, DecisionDefinitionData.class)
+                .withViewClass(DecisionDefinitionDetailView.class)
+                .withRouteParameters(new RouteParameters("id", decisionDefinitionId))
                 .withBackwardNavigation(false)
                 .navigate();
     }
