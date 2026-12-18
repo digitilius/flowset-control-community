@@ -87,7 +87,7 @@ public enum EngineType implements EnumClass<String> {
      * DMN decisions list, decision instances, and dashboard or menu surfaces (Phase 6).
      */
     public boolean supportsDmnUi() {
-        return isCamunda7Compatible();
+        return isCamunda7Compatible() || family == EngineFamily.FLOWABLE;
     }
 
     /**

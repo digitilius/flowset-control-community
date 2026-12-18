@@ -59,6 +59,7 @@ import io.flowset.uikit.component.bpmnviewer.command.RemoveMarkerCmd;
 import io.flowset.uikit.component.bpmnviewer.command.SetActivityStatisticsCmd;
 import io.flowset.uikit.component.bpmnviewer.event.ElementClickEvent;
 import io.flowset.uikit.component.bpmnviewer.event.XmlImportCompleteEvent;
+import io.flowset.control.uicomponent.viewer.ViewerEngineTypeNames;
 import io.flowset.uikit.fragment.bpmnviewer.BpmnViewerFragment;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.BooleanUtils;
@@ -175,7 +176,7 @@ public class ProcessDefinitionDetailView extends StandardDetailView<ProcessDefin
         initProcessInstanceFilter();
 
         EngineType engineType = engineService.getSelectedEngineType();
-        viewerFragment.setEngineType(engineType != null ? engineType.name() : null);
+        viewerFragment.setEngineType(ViewerEngineTypeNames.forViewer(engineType));
 
         processDefinitionDataDl.load();
         initVersionLookup(getEditedEntity());

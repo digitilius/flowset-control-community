@@ -67,6 +67,8 @@ public class DecisionInstanceDataListView extends AbstractListViewWithDelayedLoa
     protected ApplicationContext applicationContext;
     @Autowired
     protected UiComponents uiComponents;
+    @Autowired
+    protected DecisionInstanceUiSupport decisionInstanceUiSupport;
 
     @ViewComponent
     protected CollectionLoader<HistoricDecisionInstanceShortData> decisionInstancesDl;
@@ -198,10 +200,14 @@ public class DecisionInstanceDataListView extends AbstractListViewWithDelayedLoa
 
     protected void initDataGridHeaderRow() {
         componentHelper.addColumnFilter(decisionInstancesDataGrid, "decisionInstanceId", this::createIdColumnFilter);
-        componentHelper.addColumnFilter(decisionInstancesDataGrid, "evaluationTime", this::createEvaluateTimeColumnFilter);
+        if (decisionInstanceUiSupport.supportsEvaluationTimeRangeFilter()) {
+            componentHelper.addColumnFilter(decisionInstancesDataGrid, "evaluationTime", this::createEvaluateTimeColumnFilter);
+        }
         componentHelper.addColumnFilter(decisionInstancesDataGrid, "decisionDefinitionId", this::createDecisionColumnFilter);
         componentHelper.addColumnFilter(decisionInstancesDataGrid, "processInstanceId", this::createProcessInstanceColumnFilter);
-        componentHelper.addColumnFilter(decisionInstancesDataGrid, "processDefinitionId", this::createProcessColumnFilter);
+        if (decisionInstanceUiSupport.supportsProcessDefinitionFilter()) {
+            componentHelper.addColumnFilter(decisionInstancesDataGrid, "processDefinitionId", this::createProcessColumnFilter);
+        }
         componentHelper.addColumnFilter(decisionInstancesDataGrid, "activityId", this::createActivityColumnFilter);
     }
 

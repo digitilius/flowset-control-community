@@ -80,6 +80,8 @@ public class DecisionInstancesFragment extends Fragment<VerticalLayout> {
     protected ProcessDefinitionService processDefinitionService;
     @Autowired
     protected Fragments fragments;
+    @Autowired
+    protected DecisionInstanceUiSupport decisionInstanceUiSupport;
 
     @ViewComponent
     protected InstanceContainer<DecisionDefinitionData> decisionDefinitionDc;
@@ -170,8 +172,12 @@ public class DecisionInstancesFragment extends Fragment<VerticalLayout> {
     }
 
     protected void initDataGridHeaderRow() {
-        componentHelper.addColumnFilter(decisionInstancesGrid, "evaluationTime", this::createEvaluationTimeColumnFilter);
-        componentHelper.addColumnFilter(decisionInstancesGrid, "processDefinitionId", this::createProcessColumnFilter);
+        if (decisionInstanceUiSupport.supportsEvaluationTimeRangeFilter()) {
+            componentHelper.addColumnFilter(decisionInstancesGrid, "evaluationTime", this::createEvaluationTimeColumnFilter);
+        }
+        if (decisionInstanceUiSupport.supportsProcessDefinitionFilter()) {
+            componentHelper.addColumnFilter(decisionInstancesGrid, "processDefinitionId", this::createProcessColumnFilter);
+        }
         componentHelper.addColumnFilter(decisionInstancesGrid, "processInstanceId", this::createProcessInstanceIdColumnFilter);
         componentHelper.addColumnFilter(decisionInstancesGrid, "activityId", this::createActivityIdColumnFilter);
     }

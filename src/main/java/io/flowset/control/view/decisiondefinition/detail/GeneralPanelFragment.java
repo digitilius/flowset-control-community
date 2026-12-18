@@ -14,7 +14,11 @@ import io.flowset.control.action.CopyComponentValueToClipboardAction;
 import io.flowset.control.action.deployment.ViewDeploymentAction;
 import io.flowset.control.entity.decisiondefinition.DecisionDefinitionData;
 import io.flowset.control.entity.deployment.DeploymentData;
+import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.service.deployment.DeploymentService;
+import io.flowset.control.service.engine.EngineService;
+import com.vaadin.flow.component.datetimepicker.DateTimePicker;
+import io.jmix.flowui.component.textfield.TypedTextField;
 import io.jmix.flowui.component.textfield.TypedTextField;
 import io.jmix.flowui.fragment.Fragment;
 import io.jmix.flowui.fragment.FragmentDescriptor;
@@ -30,6 +34,8 @@ public class GeneralPanelFragment extends Fragment<FlexLayout> {
     protected MessageBundle messageBundle;
     @Autowired
     protected DeploymentService deploymentService;
+    @Autowired
+    protected EngineService engineService;
 
     @ViewComponent
     protected InstanceContainer<DecisionDefinitionData> decisionDefinitionDc;
@@ -51,6 +57,12 @@ public class GeneralPanelFragment extends Fragment<FlexLayout> {
     protected ViewDeploymentAction viewDeploymentAction;
     @ViewComponent
     protected InstanceContainer<DeploymentData> deploymentDc;
+    @ViewComponent
+    protected JmixButton viewDeployment;
+    @ViewComponent
+    protected DateTimePicker deploymentTimeField;
+    @ViewComponent
+    protected TypedTextField<String> deploymentSourceField;
 
     @Subscribe(target = Target.HOST_CONTROLLER)
     public void onHostBeforeShow(View.BeforeShowEvent event) {
@@ -83,11 +95,25 @@ public class GeneralPanelFragment extends Fragment<FlexLayout> {
 
     protected void initDeploymentData() {
         String deploymentId = decisionDefinitionDc.getItem().getDeploymentId();
+        if (usesDmnOnlyDeploymentPanel()) {
+            viewDeployment.setVisible(false);
+            deploymentTimeField.setVisible(false);
+            deploymentSourceField.setVisible(false);
+            return;
+        }
+        viewDeployment.setVisible(true);
+        deploymentTimeField.setVisible(true);
+        deploymentSourceField.setVisible(true);
         viewDeploymentAction.setDeploymentId(deploymentId);
 
         DeploymentData deployment = loadDeployment(deploymentId);
 
         deploymentDc.setItem(deployment);
+    }
+
+    protected boolean usesDmnOnlyDeploymentPanel() {
+        EngineType engineType = engineService.getSelectedEngineType();
+        return engineType == EngineType.FLOWABLE;
     }
 
     @Nullable

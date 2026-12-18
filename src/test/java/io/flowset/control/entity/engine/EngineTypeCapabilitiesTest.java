@@ -54,7 +54,7 @@ class EngineTypeCapabilitiesTest {
         assertThat(flowable.supportsCamundaDeploymentDeleteSkipFlags()).isFalse();
         assertThat(flowable.supportsCamundaProcessInstanceTerminateSkipFlags()).isFalse();
         assertThat(flowable.supportsDecisionDefinitionDeploy()).isFalse();
-        assertThat(flowable.supportsDmnUi()).isFalse();
+        assertThat(flowable.supportsDmnUi()).isTrue();
         assertThat(flowable.supportsJobs()).isTrue();
         assertThat(flowable.supportsJobSuspension()).isFalse();
         assertThat(flowable.supportsJobManagementUi()).isFalse();
