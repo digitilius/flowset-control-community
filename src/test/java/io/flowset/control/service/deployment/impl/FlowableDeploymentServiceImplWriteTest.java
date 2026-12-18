@@ -21,6 +21,10 @@ import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
+import io.flowset.control.service.deployment.DeploymentFileOutcome;
+import io.flowset.control.service.deployment.DeploymentFileOutcome.DeploymentFileOutcomeKind;
+import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService;
+import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService.FlowableDmnDeployResult;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineTenantProvider;
 import io.flowset.control.service.engine.auth.EngineAuthenticator;
@@ -76,6 +80,7 @@ class FlowableDeploymentServiceImplWriteTest {
     private final EngineTenantProvider tenantProvider = mock(EngineTenantProvider.class);
     private final FlowableDeploymentMapper deploymentMapper = mock(FlowableDeploymentMapper.class);
     private final FlowableDeploymentResourceMapper resourceMapper = mock(FlowableDeploymentResourceMapper.class);
+    private final FlowableDmnDeployService dmnDeployService = mock(FlowableDmnDeployService.class);
     private final AtomicReference<FeignClientCreationContext<?>> capturedContext = new AtomicReference<>();
     private final List<DefinitionCall> definitionCalls = new ArrayList<>();
 
@@ -109,9 +114,11 @@ class FlowableDeploymentServiceImplWriteTest {
         when(api.createDeployment(any(), any(), any())).thenReturn(ResponseEntity.status(201)
                 .body(deployment("dep-1", "Deployment", "2024-01-01T10:00:00Z", "tenant-a")));
         when(api.deleteDeployment(any(), any())).thenReturn(ResponseEntity.noContent().build());
+        when(dmnDeployService.deploy(any(), any(), any()))
+                .thenReturn(new FlowableDmnDeployResult("dmn-dep-1", List.of("decision-1")));
 
         service = new FlowableDeploymentServiceImpl(engineService, feignClientProvider, authenticator,
-                new FlowableFeignErrorDecoder(), tenantProvider, deploymentMapper, resourceMapper);
+                new FlowableFeignErrorDecoder(), tenantProvider, deploymentMapper, resourceMapper, dmnDeployService);
     }
 
     @ParameterizedTest
@@ -178,10 +185,9 @@ class FlowableDeploymentServiceImplWriteTest {
     @ParameterizedTest
     @CsvSource({
             "forms/invoice.form, invoice.zip",
-            "rules.dmn, rules.zip",
             "diagram.png, diagram.zip"
     })
-    @DisplayName("Single non-BPMN resource is wrapped into a one-entry zip")
+    @DisplayName("Single non-BPMN non-DMN resource is wrapped into a one-entry zip")
     void givenSingleNonBpmnResource_whenCreateDeployment_thenOneEntryZip(String resourceName, String archiveName)
             throws IOException {
         byte[] content = ("content of " + resourceName).getBytes(StandardCharsets.UTF_8);
@@ -194,6 +200,58 @@ class FlowableDeploymentServiceImplWriteTest {
         Map<String, byte[]> entries = unzip(call.file().getBytes());
         assertThat(entries).containsOnlyKeys(resourceName);
         assertThat(entries.get(resourceName)).containsExactly(content);
+    }
+
+    @Test
+    @DisplayName("Single DMN resource uses DMN API once and does not call process deployment")
+    void givenSingleDmnResource_whenCreateDeployment_thenDmnApiUsed() throws IOException {
+        byte[] dmn = """
+                <?xml version="1.0"?>
+                <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="d1">
+                  <decision id="dec1"><decisionTable id="t1"/></decision>
+                </definitions>
+                """.getBytes(StandardCharsets.UTF_8);
+
+        CreatedDeployment result = service.createDeployment(new DeploymentContext()
+                .withResource("rules.dmn", new ByteArrayInputStream(dmn)));
+
+        verify(api, never()).createDeployment(any(), any(), any());
+        verify(dmnDeployService).deploy(eq("rules.dmn"), any(), any());
+
+        assertThat(result.getId()).isEqualTo("dmn-dep-1");
+        assertThat(result.getDeployedDecisionDefinitions()).containsExactly("decision-1");
+        assertThat(result.getDeployedProcessDefinitions()).isEmpty();
+        assertThat(result.getFileOutcomes()).singleElement().satisfies(outcome -> {
+            assertThat(outcome.resourceName()).isEqualTo("rules.dmn");
+            assertThat(outcome.kind()).isEqualTo(DeploymentFileOutcomeKind.DMN_DEPLOYMENT);
+            assertThat(outcome.deploymentId()).isEqualTo("dmn-dep-1");
+        });
+    }
+
+    @Test
+    @DisplayName("Mixed BPMN and DMN resources trigger separate process and DMN deployments")
+    void givenBpmnAndDmn_whenCreateDeployment_thenSplitDeployments() throws IOException {
+        byte[] bpmn = "<definitions/>".getBytes(StandardCharsets.UTF_8);
+        byte[] dmn = """
+                <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="d1">
+                  <decision id="dec1"><decisionTable id="t1"/></decision>
+                </definitions>
+                """.getBytes(StandardCharsets.UTF_8);
+        definitionResponder = call -> page(List.of(definition("pd-mixed")), 1);
+
+        CreatedDeployment result = service.createDeployment(new DeploymentContext()
+                .withResource("process.bpmn", new ByteArrayInputStream(bpmn))
+                .withResource("rules.dmn", new ByteArrayInputStream(dmn)));
+
+        verify(api).createDeployment(any(), any(), any());
+        verify(dmnDeployService).deploy(eq("rules.dmn"), any(), any());
+
+        assertThat(result.getId()).isEqualTo("dep-1");
+        assertThat(result.getDeployedProcessDefinitions()).containsExactly("pd-mixed");
+        assertThat(result.getDeployedDecisionDefinitions()).containsExactly("decision-1");
+        assertThat(result.getFileOutcomes()).hasSize(2);
+        assertThat(result.getFileOutcomes().stream().map(DeploymentFileOutcome::kind))
+                .containsExactly(DeploymentFileOutcomeKind.PROCESS_DEPLOYMENT, DeploymentFileOutcomeKind.DMN_DEPLOYMENT);
     }
 
     @ParameterizedTest

@@ -80,7 +80,7 @@ public enum EngineType implements EnumClass<String> {
      * DMN decision-definition deploy (Phase 6).
      */
     public boolean supportsDecisionDefinitionDeploy() {
-        return isCamunda7Compatible();
+        return isCamunda7Compatible() || family == EngineFamily.FLOWABLE;
     }
 
     /**

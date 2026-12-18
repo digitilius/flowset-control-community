@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,7 +69,9 @@ public class FlowableDecisionInstanceMapper {
                 ? audit.getInputVariableTypes()
                 : Map.of();
         List<HistoricDecisionInputInstanceShortData> inputs = new ArrayList<>();
-        for (Map.Entry<String, Object> entry : variables.entrySet()) {
+        List<Map.Entry<String, Object>> sortedVariables = new ArrayList<>(variables.entrySet());
+        sortedVariables.sort(Comparator.comparing(Map.Entry::getKey));
+        for (Map.Entry<String, Object> entry : sortedVariables) {
             HistoricDecisionInputInstanceShortData input = metadata.create(HistoricDecisionInputInstanceShortData.class);
             input.setId(decisionInstanceId + ":in:" + entry.getKey());
             input.setDecisionInputInstanceId(input.getId());
@@ -99,7 +102,9 @@ public class FlowableDecisionInstanceMapper {
                 rowIndex++;
                 continue;
             }
-            for (Map.Entry<String, Object> entry : row.entrySet()) {
+            List<Map.Entry<String, Object>> sortedOutputs = new ArrayList<>(row.entrySet());
+            sortedOutputs.sort(Comparator.comparing(Map.Entry::getKey));
+            for (Map.Entry<String, Object> entry : sortedOutputs) {
                 HistoricDecisionOutputInstanceShortData output =
                         metadata.create(HistoricDecisionOutputInstanceShortData.class);
                 String suffix = rowIndex + ":" + entry.getKey();

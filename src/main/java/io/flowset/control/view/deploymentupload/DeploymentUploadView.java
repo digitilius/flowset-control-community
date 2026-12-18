@@ -37,6 +37,7 @@ import io.flowset.control.security.SecuritySupport;
 import io.flowset.control.security.accesscontext.deployment.DeploymentCreateAccessContext;
 import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
+import io.flowset.control.service.deployment.DeploymentFileOutcome;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.entity.deployment.DeploymentResourceStatus;
 import io.flowset.control.service.engine.EngineTenantProvider;
@@ -377,10 +378,40 @@ public class DeploymentUploadView extends StandardView {
         if (others > 0) {
             summary += messageBundle.formatMessage("deploymentCreated.summaryOther", others);
         }
+        String fileOutcomeDetails = formatFileOutcomes(result);
+        if (StringUtils.isNotBlank(fileOutcomeDetails)) {
+            summary = summary + "\n" + fileOutcomeDetails;
+        }
         notifications.create(messageBundle.getMessage("deploymentCreated"), summary)
                 .withType(Notifications.Type.SUCCESS)
                 .show();
         closeAndNavigate(deploymentId);
+    }
+
+    @Nullable
+    protected String formatFileOutcomes(@Nullable CreatedDeployment result) {
+        if (result == null || result.getFileOutcomes().isEmpty()) {
+            return null;
+        }
+        return result.getFileOutcomes().stream()
+                .map(this::formatFileOutcomeLine)
+                .collect(Collectors.joining("\n"));
+    }
+
+    protected String formatFileOutcomeLine(DeploymentFileOutcome outcome) {
+        String kindLabel = switch (outcome.kind()) {
+            case PROCESS_DEPLOYMENT -> messageBundle.getMessage("deploymentUpload.fileOutcome.process");
+            case DMN_DEPLOYMENT -> messageBundle.getMessage("deploymentUpload.fileOutcome.dmn");
+            case SKIPPED -> messageBundle.getMessage("deploymentUpload.fileOutcome.skipped");
+        };
+        String base = outcome.resourceName() + ": " + kindLabel;
+        if (StringUtils.isNotBlank(outcome.deploymentId())) {
+            base += " (" + outcome.deploymentId() + ")";
+        }
+        if (StringUtils.isNotBlank(outcome.detailMessage())) {
+            base += " — " + outcome.detailMessage();
+        }
+        return base;
     }
 
     protected boolean isExistingDeployment(@Nullable CreatedDeployment result, Instant deployStart) {
