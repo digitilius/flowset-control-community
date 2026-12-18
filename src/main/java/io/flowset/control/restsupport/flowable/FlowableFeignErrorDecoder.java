@@ -58,16 +58,19 @@ public class FlowableFeignErrorDecoder implements ErrorDecoder {
         if (StringUtils.isBlank(detail)) {
             detail = response.reason();
         }
-        String responseMessage = formatResponseMessage(response.status(), detail);
-        Exception transport = defaultErrorDecoder.decode(methodKey, buffered);
         int httpStatus = response.status();
+        String errorInfoMessage = error.getMessage();
+        String responseMessage = labelContradictsStatus(httpStatus, errorInfoMessage)
+                ? formatResponseMessage(httpStatus, detail)
+                : detail;
+        Exception transport = defaultErrorDecoder.decode(methodKey, buffered);
         int causeStatus = transport instanceof feign.FeignException feignException
                 ? feignException.status()
                 : httpStatus;
         return new RemoteProcessEngineException(
                 "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, responseMessage), transport)
                 .withResponseMessage(responseMessage)
-                .withEngineExceptionType(summaryLabel(httpStatus, error.getMessage()))
+                .withEngineExceptionType(summaryLabel(httpStatus, errorInfoMessage))
                 .withHttpStatus(causeStatus >= 0 ? causeStatus : httpStatus);
     }
 
@@ -76,23 +79,33 @@ public class FlowableFeignErrorDecoder implements ErrorDecoder {
     }
 
     /**
-     * Prefer HTTP status for the short label when Flowable's {@code message} field does not match the status code
-     * (e.g. Spring {@code 406 Not Acceptable} bodies).
+     * Uses Flowable's {@code message} as the short label unless it clearly belongs to another HTTP status
+     * (e.g. {@code Forbidden} on a {@code 406 Not Acceptable} response).
      */
     protected static String summaryLabel(int httpStatus, @Nullable String errorInfoMessage) {
         if (StringUtils.isBlank(errorInfoMessage)) {
             return "HTTP " + httpStatus;
         }
-        if (httpStatus == 403 && StringUtils.containsIgnoreCase(errorInfoMessage, "Forbidden")) {
-            return errorInfoMessage;
+        if (labelContradictsStatus(httpStatus, errorInfoMessage)) {
+            return "HTTP " + httpStatus;
         }
-        if (httpStatus == 401 && StringUtils.containsIgnoreCase(errorInfoMessage, "Unauthorized")) {
-            return errorInfoMessage;
+        return errorInfoMessage;
+    }
+
+    protected static boolean labelContradictsStatus(int httpStatus, @Nullable String errorInfoMessage) {
+        if (StringUtils.isBlank(errorInfoMessage)) {
+            return false;
         }
-        if (httpStatus == 404 && StringUtils.containsIgnoreCase(errorInfoMessage, "Not found")) {
-            return errorInfoMessage;
+        if (httpStatus != 403 && StringUtils.containsIgnoreCase(errorInfoMessage, "Forbidden")) {
+            return true;
         }
-        return "HTTP " + httpStatus;
+        if (httpStatus != 401 && StringUtils.containsIgnoreCase(errorInfoMessage, "Unauthorized")) {
+            return true;
+        }
+        if (httpStatus != 404 && StringUtils.containsIgnoreCase(errorInfoMessage, "Not found")) {
+            return true;
+        }
+        return false;
     }
 
     protected FlowableErrorResponse readError(byte[] body) {

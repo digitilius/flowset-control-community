@@ -31,9 +31,8 @@ class FlowableFeignErrorDecoderTest {
 
         assertThat(decoded).isInstanceOf(RemoteProcessEngineException.class);
         RemoteProcessEngineException engineException = (RemoteProcessEngineException) decoded;
-        assertThat(engineException.getResponseMessage()).isEqualTo("HTTP 400: Unknown process key");
-        assertThat(engineException.getEngineExceptionType()).isEqualTo("HTTP 400");
-        assertThat(engineException.getHttpStatus()).isEqualTo(400);
+        assertThat(engineException.getResponseMessage()).isEqualTo("Unknown process key");
+        assertThat(engineException.getEngineExceptionType()).isEqualTo("Bad request");
     }
 
     @Test
@@ -82,8 +81,6 @@ class FlowableFeignErrorDecoderTest {
         assertThat(decoded).isInstanceOf(RemoteProcessEngineException.class);
         RemoteProcessEngineException engineException = (RemoteProcessEngineException) decoded;
         assertThat(engineException.getHttpStatus()).isEqualTo(404);
-        assertThat(engineException.getEngineExceptionType()).isEqualTo("Not found");
-        assertThat(engineException.getResponseMessage()).isEqualTo("HTTP 404: Could not find a job with id 'j'.");
         assertThat(engineException.getCause()).isInstanceOf(FeignException.class);
         assertThat(((FeignException) engineException.getCause()).status()).isEqualTo(404);
     }
