@@ -75,7 +75,7 @@ Enable **HTTP Basic** authentication with an administrator account that can call
 
 - **DMN 1.3** only (older DMN 1.1 models are rejected by the engine)
 - No **decision requirements diagram (DRD)** support
-- No Camunda-style **version tag**, **evaluation time**, or **process definition** filters on decision instances
+- On the **Decisions** list there is no **version tag** filter; on **decision instances** the **evaluated after/before** range filter and **process definition** filter/column are hidden (**evaluation time** is still shown)
 - **Deployment id** for a decision is shown but not linked (DMN deployments are separate from process deployments)
 - BPMN **diagrams** need explicit diagram interchange in the model; without it the viewer may appear empty
 
