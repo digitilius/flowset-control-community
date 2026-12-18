@@ -24,7 +24,7 @@ public class HistoricDecisionInstanceShortData {
 
     protected String decisionDefinitionKey;
 
-    @EngineProperty(supportedFamilies = EngineFamily.CAMUNDA_7)
+    @EngineProperty(supportedFamilies = {EngineFamily.CAMUNDA_7, EngineFamily.FLOWABLE})
     @PropertyDatatype(value = EngineOffsetDateTimeDatatype.DATATYPE_NAME)
     protected OffsetDateTime evaluationTime;
 

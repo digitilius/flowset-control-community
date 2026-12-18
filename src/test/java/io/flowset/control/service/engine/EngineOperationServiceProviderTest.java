@@ -24,6 +24,7 @@ import io.flowset.control.service.decisiondefinition.impl.FlowableDecisionDefini
 import io.flowset.control.service.decisiondefinition.impl.NoopDecisionDefinitionServiceImpl;
 import io.flowset.control.service.decisioninstance.DecisionInstanceService;
 import io.flowset.control.service.decisioninstance.impl.Camunda7DecisionInstanceServiceImpl;
+import io.flowset.control.service.decisioninstance.impl.FlowableDecisionInstanceServiceImpl;
 import io.flowset.control.service.decisioninstance.impl.NoopDecisionInstanceServiceImpl;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.service.deployment.impl.Camunda7DeploymentServiceImpl;
@@ -374,7 +375,7 @@ public class EngineOperationServiceProviderTest extends AbstractIntegrationTest 
         assertThat(engineOperationServiceProvider.getDecisionDefinitionService())
                 .isInstanceOf(FlowableDecisionDefinitionServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDecisionInstanceService())
-                .isInstanceOf(NoopDecisionInstanceServiceImpl.class);
+                .isInstanceOf(FlowableDecisionInstanceServiceImpl.class);
         assertThat(engineOperationServiceProvider.getDeploymentService())
                 .isInstanceOf(FlowableDeploymentServiceImpl.class);
         assertThat(engineOperationServiceProvider.getExternalTaskService())
