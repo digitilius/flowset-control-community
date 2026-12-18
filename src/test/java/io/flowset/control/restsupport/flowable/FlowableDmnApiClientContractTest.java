@@ -120,7 +120,18 @@ class FlowableDmnApiClientContractTest {
 
         assertThat(rawPath.get()).contains("/dmn-repository/decisions/");
         assertThat(rawPath.get()).endsWith("/resourcedata");
-        assertThat(acceptHeader.get()).isEqualTo(MediaType.APPLICATION_XML_VALUE);
+        assertThat(acceptHeader.get()).isEqualTo(MediaType.ALL_VALUE);
+        assertThat(new String(body, StandardCharsets.UTF_8)).isEqualTo(xml);
+    }
+
+    @Test
+    @DisplayName("Decision resourcedata bytes are decoded regardless of response Content-Type")
+    void givenJsonContentType_whenGetResourceData_thenXmlBytesReturned() throws IOException {
+        String xml = "<definitions><decision id=\"x\"/></definitions>";
+        server = server((exchange, path) -> write(exchange, 200, xml, MediaType.APPLICATION_JSON_VALUE));
+
+        byte[] body = client().getDecisionResourceData("decision:1:xyz").getBody();
+
         assertThat(new String(body, StandardCharsets.UTF_8)).isEqualTo(xml);
     }
 

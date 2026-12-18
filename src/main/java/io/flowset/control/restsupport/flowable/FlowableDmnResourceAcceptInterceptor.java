@@ -10,8 +10,8 @@ import feign.RequestTemplate;
 import org.springframework.http.MediaType;
 
 /**
- * Flowable DMN {@code /resourcedata} endpoints require an XML-friendly {@code Accept} header; the default Feign
- * JSON-oriented Accept causes {@code 406 Not Acceptable}.
+ * Flowable 8 DMN {@code /resourcedata} rejects {@code Accept: application/xml} ({@code 403}) and JSON-oriented
+ * defaults can yield {@code 406}; a wildcard {@code Accept} ({@link MediaType#ALL_VALUE}) is accepted and still returns DMN XML.
  */
 public final class FlowableDmnResourceAcceptInterceptor implements RequestInterceptor {
 
@@ -21,7 +21,7 @@ public final class FlowableDmnResourceAcceptInterceptor implements RequestInterc
     public void apply(RequestTemplate template) {
         if (template.path() != null && template.path().contains(RESOURCE_DATA_PATH)) {
             template.removeHeader("Accept");
-            template.header("Accept", MediaType.APPLICATION_XML_VALUE);
+            template.header("Accept", MediaType.ALL_VALUE);
         }
     }
 }
