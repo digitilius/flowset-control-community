@@ -15,6 +15,7 @@ import io.flowset.control.entity.processdefinition.ProcessDefinitionData;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.processdefinition.ProcessDefinitionService;
 import io.flowset.control.uicomponent.viewer.handler.CallActivityOverlayClickHandler;
+import io.flowset.control.uicomponent.viewer.ViewerEngineTypeNames;
 import io.flowset.uikit.fragment.bpmnviewer.BpmnViewerFragment;
 import io.jmix.flowui.model.InstanceContainer;
 import io.jmix.flowui.view.*;
@@ -55,7 +56,7 @@ public class ProcessDefinitionDiagramView extends StandardView {
 
         String bpmnXml = processDefinitionService.getBpmnXml(processDefinition.getProcessDefinitionId());
         EngineType engineType = engineService.getSelectedEngineType();
-        viewerFragment.setEngineType(engineType != null ? engineType.name() : null);
+        viewerFragment.setEngineType(ViewerEngineTypeNames.forViewer(engineType));
         viewerFragment.initViewer(bpmnXml);
         viewerFragment.showCalledProcessOverlays();
         viewerFragment.addCalledProcessOverlayClickListener(callActivityOverlayClickEvent -> {

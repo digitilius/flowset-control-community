@@ -18,6 +18,7 @@ import com.vaadin.flow.theme.lumo.LumoUtility;
 import io.flowset.control.entity.deployment.DeploymentResourceType;
 import io.flowset.control.entity.engine.EngineType;
 import io.flowset.control.service.engine.EngineService;
+import io.flowset.control.uicomponent.viewer.ViewerEngineTypeNames;
 import io.flowset.uikit.fragment.bpmnviewer.BpmnViewerFragment;
 import io.flowset.uikit.fragment.dmnviewer.DmnViewerFragment;
 import io.flowset.uikit.fragment.formviewer.FormViewerFragment;
@@ -200,7 +201,7 @@ public class DeploymentResourcePreviewFragment extends Fragment<VerticalLayout> 
         final BpmnViewerFragment bpmnViewerFragment = fragments.create(this, BpmnViewerFragment.class);
         bpmnViewerFragment.setId("viewerFragment");
         EngineType engineType = engineService.getSelectedEngineType();
-        bpmnViewerFragment.setEngineType(engineType != null ? engineType.name() : null);
+        bpmnViewerFragment.setEngineType(ViewerEngineTypeNames.forViewer(engineType));
         bpmnViewerFragment.initViewer(xmlData);
         return bpmnViewerFragment;
     }

@@ -59,6 +59,7 @@ import io.flowset.control.view.processinstance.event.JobRetriesUpdateEvent;
 import io.flowset.control.view.processinstance.history.HistoryTabFragment;
 import io.flowset.control.view.util.ComponentHelper;
 import io.flowset.uikit.component.bpmnviewer.command.*;
+import io.flowset.control.uicomponent.viewer.ViewerEngineTypeNames;
 import io.flowset.uikit.fragment.bpmnviewer.BpmnViewerFragment;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -238,7 +239,7 @@ public class ProcessInstanceDetailView extends StandardDetailView<ProcessInstanc
         if (!Strings.isNullOrEmpty(processBpmnXml)) {
             emptyDiagramBox.setVisible(false);
             EngineType engineType = engineService.getSelectedEngineType();
-            viewerFragment.setEngineType(engineType != null ? engineType.name() : null);
+            viewerFragment.setEngineType(ViewerEngineTypeNames.forViewer(engineType));
             viewerFragment.initViewer(processBpmnXml);
             viewerFragment.showBpmnModelColorsButton(true);
             viewerFragment.showStatisticsButton(true);
