@@ -30,8 +30,13 @@ import io.flowset.control.restsupport.flowable.FlowableProcessDefinition;
 import io.flowset.control.restsupport.flowable.FlowableQueries;
 import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
+import io.flowset.control.service.deployment.DeploymentFileOutcome;
+import io.flowset.control.service.deployment.DeploymentFileOutcome.DeploymentFileOutcomeKind;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
 import io.flowset.control.service.deployment.DeploymentService;
+import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService;
+import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService.FlowableDmnDeployResult;
+import io.flowset.control.service.deployment.flowable.FlowableDmnXmlPreprocessor;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineServiceDelegate;
 import io.flowset.control.service.engine.EngineTenantProvider;
@@ -95,6 +100,7 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
     protected final EngineTenantProvider engineTenantProvider;
     protected final FlowableDeploymentMapper deploymentMapper;
     protected final FlowableDeploymentResourceMapper resourceMapper;
+    protected final FlowableDmnDeployService dmnDeployService;
 
     public FlowableDeploymentServiceImpl(EngineService engineService,
                                          FeignClientProvider feignClientProvider,
@@ -102,7 +108,8 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
                                          FlowableFeignErrorDecoder errorDecoder,
                                          EngineTenantProvider engineTenantProvider,
                                          FlowableDeploymentMapper deploymentMapper,
-                                         FlowableDeploymentResourceMapper resourceMapper) {
+                                         FlowableDeploymentResourceMapper resourceMapper,
+                                         FlowableDmnDeployService dmnDeployService) {
         this.engineService = engineService;
         this.feignClientProvider = feignClientProvider;
         this.engineAuthenticator = engineAuthenticator;
@@ -110,6 +117,7 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
         this.engineTenantProvider = engineTenantProvider;
         this.deploymentMapper = deploymentMapper;
         this.resourceMapper = resourceMapper;
+        this.dmnDeployService = dmnDeployService;
     }
 
     @Override
@@ -121,37 +129,61 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
             if (context.isSkipUnchangedResources()) {
                 log.warn("Flowable does not support duplicate filtering; ignoring skipUnchangedResources");
             }
-            MultipartFile file = buildDeploymentFile(context);
-            FlowableProcessApiClient client = createClient();
-            String tenantId = blankToNull(engineTenantProvider.getCurrentUserTenantId());
-            String deploymentName = blankToNull(context.getDeploymentName());
+            List<ResourceEntry> allEntries = readResourceEntries(context);
+            List<ResourceEntry> dmnEntries = allEntries.stream()
+                    .filter(entry -> FlowableDmnXmlPreprocessor.isDmnFileName(entry.name()))
+                    .toList();
+            List<ResourceEntry> processEntries = allEntries.stream()
+                    .filter(entry -> !FlowableDmnXmlPreprocessor.isDmnFileName(entry.name()))
+                    .toList();
 
-            ResponseEntity<FlowableDeployment> response =
-                    client.createDeployment(file, deploymentName, tenantId);
-            FlowableDeployment deployment = response != null ? response.getBody() : null;
-            if (deployment == null) {
-                log.warn("Flowable returned an empty deployment response");
-                return new CreatedDeployment(null, null, null, List.of(), List.of(), List.of());
+            String tenantId = blankToNull(engineTenantProvider.getCurrentUserTenantId());
+            List<DeploymentFileOutcome> fileOutcomes = new ArrayList<>();
+            List<String> processDefinitionIds = new ArrayList<>();
+            List<String> decisionDefinitionIds = new ArrayList<>();
+
+            String primaryId = null;
+            String primaryName = null;
+            Instant primaryTime = null;
+
+            if (!processEntries.isEmpty()) {
+                CreatedDeployment processResult = deployProcessResources(processEntries, context, tenantId);
+                primaryId = processResult.getId();
+                primaryName = processResult.getName();
+                primaryTime = processResult.getDeploymentTime();
+                processDefinitionIds.addAll(processResult.getDeployedProcessDefinitions());
+                for (ResourceEntry entry : processEntries) {
+                    fileOutcomes.add(new DeploymentFileOutcome(entry.name(),
+                            DeploymentFileOutcomeKind.PROCESS_DEPLOYMENT,
+                            processResult.getId(),
+                            null));
+                }
             }
 
-            String deploymentId = deployment.getId();
-            List<String> processDefinitionIds = List.of();
-            if (StringUtils.isNotBlank(deploymentId)) {
-                try {
-                    processDefinitionIds = loadDeployedProcessDefinitionIds(client, deploymentId);
-                } catch (RuntimeException e) {
-                    log.warn("Unable to load process definitions for deployed deployment '{}': {}",
-                            deploymentId, e.getMessage());
+            for (ResourceEntry dmnEntry : dmnEntries) {
+                FlowableDmnDeployResult dmnResult = dmnDeployService.deploy(
+                        dmnEntry.name(), dmnEntry.content(), tenantId);
+                decisionDefinitionIds.addAll(dmnResult.decisionDefinitionIds());
+                String detail = dmnResult.decisionDefinitionIds().isEmpty()
+                        ? null
+                        : String.join(", ", dmnResult.decisionDefinitionIds());
+                fileOutcomes.add(new DeploymentFileOutcome(dmnEntry.name(),
+                        DeploymentFileOutcomeKind.DMN_DEPLOYMENT,
+                        dmnResult.deploymentId(),
+                        detail));
+                if (primaryId == null) {
+                    primaryId = dmnResult.deploymentId();
                 }
             }
 
             return new CreatedDeployment(
-                    deploymentId,
-                    deployment.getName(),
-                    toInstant(deployment.getDeploymentTime()),
+                    primaryId,
+                    primaryName,
+                    primaryTime,
                     processDefinitionIds,
+                    decisionDefinitionIds,
                     List.of(),
-                    List.of());
+                    fileOutcomes);
         } catch (Exception e) {
             Throwable rootCause = ExceptionUtils.getRootCause(e);
             if (isConnectionError(rootCause)) {
@@ -161,6 +193,50 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
             }
             throw e;
         }
+    }
+
+    protected CreatedDeployment deployProcessResources(List<ResourceEntry> processEntries,
+                                                       DeploymentContext context,
+                                                       @Nullable String tenantId) {
+        MultipartFile file = buildDeploymentFile(processEntries);
+        FlowableProcessApiClient client = createClient();
+        String deploymentName = blankToNull(context.getDeploymentName());
+
+        ResponseEntity<FlowableDeployment> response =
+                client.createDeployment(file, deploymentName, tenantId);
+        FlowableDeployment deployment = response != null ? response.getBody() : null;
+        if (deployment == null) {
+            log.warn("Flowable returned an empty process deployment response");
+            return new CreatedDeployment(null, null, null, List.of(), List.of(), List.of());
+        }
+
+        String deploymentId = deployment.getId();
+        List<String> processDefinitionIds = List.of();
+        if (StringUtils.isNotBlank(deploymentId)) {
+            try {
+                processDefinitionIds = loadDeployedProcessDefinitionIds(client, deploymentId);
+            } catch (RuntimeException e) {
+                log.warn("Unable to load process definitions for deployed deployment '{}': {}",
+                        deploymentId, e.getMessage());
+            }
+        }
+
+        return new CreatedDeployment(
+                deploymentId,
+                deployment.getName(),
+                toInstant(deployment.getDeploymentTime()),
+                processDefinitionIds,
+                List.of(),
+                List.of());
+    }
+
+    protected List<ResourceEntry> readResourceEntries(DeploymentContext context) {
+        Map<String, InputStream> resources = context.getResources();
+        List<ResourceEntry> entries = new ArrayList<>(resources.size());
+        for (Map.Entry<String, InputStream> resource : resources.entrySet()) {
+            entries.add(new ResourceEntry(resource.getKey(), readAllBytes(resource.getValue())));
+        }
+        return entries;
     }
 
     @Override
@@ -375,15 +451,9 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
         return feignClientProvider.createClient(context);
     }
 
-    protected MultipartFile buildDeploymentFile(DeploymentContext context) {
-        Map<String, InputStream> resources = context.getResources();
-        if (resources == null || resources.isEmpty()) {
+    protected MultipartFile buildDeploymentFile(List<ResourceEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
             throw new IllegalArgumentException("At least one resource is required to create a deployment");
-        }
-
-        List<ResourceEntry> entries = new ArrayList<>(resources.size());
-        for (Map.Entry<String, InputStream> resource : resources.entrySet()) {
-            entries.add(new ResourceEntry(resource.getKey(), readAllBytes(resource.getValue())));
         }
 
         if (entries.size() == 1) {

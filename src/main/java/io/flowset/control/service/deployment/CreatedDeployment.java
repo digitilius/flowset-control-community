@@ -24,6 +24,7 @@ public class CreatedDeployment {
     private final List<String> deployedProcessDefinitions;
     private final List<String> deployedDecisionDefinitions;
     private final List<String> deployedCaseDefinitions;
+    private final List<DeploymentFileOutcome> fileOutcomes;
 
     public CreatedDeployment(@Nullable String id,
                              @Nullable String name,
@@ -31,12 +32,24 @@ public class CreatedDeployment {
                              @Nullable List<String> deployedProcessDefinitions,
                              @Nullable List<String> deployedDecisionDefinitions,
                              @Nullable List<String> deployedCaseDefinitions) {
+        this(id, name, deploymentTime, deployedProcessDefinitions, deployedDecisionDefinitions,
+                deployedCaseDefinitions, List.of());
+    }
+
+    public CreatedDeployment(@Nullable String id,
+                             @Nullable String name,
+                             @Nullable Instant deploymentTime,
+                             @Nullable List<String> deployedProcessDefinitions,
+                             @Nullable List<String> deployedDecisionDefinitions,
+                             @Nullable List<String> deployedCaseDefinitions,
+                             @Nullable List<DeploymentFileOutcome> fileOutcomes) {
         this.id = id;
         this.name = name;
         this.deploymentTime = deploymentTime;
         this.deployedProcessDefinitions = copy(deployedProcessDefinitions);
         this.deployedDecisionDefinitions = copy(deployedDecisionDefinitions);
         this.deployedCaseDefinitions = copy(deployedCaseDefinitions);
+        this.fileOutcomes = fileOutcomes == null ? List.of() : List.copyOf(fileOutcomes);
     }
 
     @Nullable
@@ -64,6 +77,10 @@ public class CreatedDeployment {
 
     public List<String> getDeployedCaseDefinitions() {
         return deployedCaseDefinitions;
+    }
+
+    public List<DeploymentFileOutcome> getFileOutcomes() {
+        return fileOutcomes;
     }
 
     private static List<String> copy(@Nullable List<String> ids) {
