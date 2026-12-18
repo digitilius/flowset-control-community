@@ -16,10 +16,12 @@ The following Docker Compose files are provided:
 3. [docker-compose-flowable.yaml](docker-compose-flowable.yaml) which contains these components:
     - **Flowset Control**
     - PostgresQL which is used by **Flowset Control**
-    - **Flowable REST** (`flowable/flowable-rest`) on port `8080` by default (Process API root: `http://<host>:8080/flowable-rest/service`)
+    - **Flowable REST** (`flowable/flowable-rest`) on port `8080` by default (Process API root: `http://<host>:8080/flowable-rest/service`; DMN API: `http://<host>:8080/flowable-rest/dmn-api` — Flowset Control discovers DMN from the Process API URL automatically)
     - PostgresQL which is used by Flowable REST (host port `5434`)
 
-   **External Flowable 8 engine:** To use [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable OSS 8.0.0, `/process-api`) instead of the bundled `flowable-rest` image, run `docker-compose-core.yaml` (or start Flowset Control from sources) and point a **Flowable** connection at your engine, for example `http://host.docker.internal:8080/process-api` or `http://127.0.0.1:8085/process-api`, with HTTP Basic admin credentials and history level `audit` or `full`.
+   **DMN:** The bundled `flowable-rest` image includes DMN REST. Connect with engine type **Flowable** and base URL `http://flowable-rest:8080/flowable-rest/service` only; menus **Decisions** and **Decision instances** work without a separate DMN URL. Use DMN **1.3** models.
+
+   **External Flowable 8 engine:** To use [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable OSS 8.0.0, `/process-api`) instead of the bundled `flowable-rest` image, run `docker-compose-core.yaml` (or start Flowset Control from sources) and point a **Flowable** connection at your engine, for example `http://host.docker.internal:8080/process-api` or `http://127.0.0.1:8085/process-api`, with HTTP Basic admin credentials and history level `audit` or `full`. DMN requires `flowable-spring-boot-starter-dmn-rest` and `flowable-dmn-spring-configurator` on the engine and access to `/dmn-api/**`.
 
 ## Running using Docker Compose
 
@@ -64,7 +66,7 @@ The following Docker Compose files are provided:
       ```shell
       docker container ls -f "name=flowset-control-app" -f "name=flowset-control-database" -f "name=flowable-rest" -f "name=flowable-rest-database"
       ```
-      Flowable REST Swagger UI: [http://localhost:8080/flowable-rest/docs/](http://localhost:8080/flowable-rest/docs/) (default admin `rest-admin` / `test` from [.env](.env)).
+      Flowable REST Swagger UI: [http://localhost:8080/flowable-rest/docs/](http://localhost:8080/flowable-rest/docs/) (default admin `rest-admin` / `test` from [.env](.env)). DMN endpoints are under `/flowable-rest/dmn-api` in the same API.
 
 6. Open Flowset Control in your browser using the link [http://localhost:8081](http://localhost:8081) and login as `admin/admin`.
 7. Configure your first connection to the BPM engine.
