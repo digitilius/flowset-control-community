@@ -79,7 +79,7 @@ class FlowableDmnClientFactoryTest {
         interceptor.apply(resourceRequest);
         assertThat(headerValues(resourceRequest, HttpHeaders.AUTHORIZATION)).containsExactly(BASIC_AUTH);
         assertThat(headerValues(resourceRequest, HttpHeaders.ACCEPT))
-                .containsExactly(MediaType.APPLICATION_XML_VALUE);
+                .containsExactly(MediaType.ALL_VALUE);
     }
 
     @Test

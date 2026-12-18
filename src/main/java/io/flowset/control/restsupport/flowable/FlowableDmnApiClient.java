@@ -53,7 +53,7 @@ public interface FlowableDmnApiClient {
     @GetMapping(value = PATH_DECISIONS + "/{decisionId}", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<FlowableDecision> getDecision(@PathVariable("decisionId") String decisionId);
 
-    @GetMapping(value = PATH_DECISIONS + "/{decisionId}/resourcedata", produces = MediaType.TEXT_XML_VALUE)
+    @GetMapping(PATH_DECISIONS + "/{decisionId}/resourcedata")
     ResponseEntity<byte[]> getDecisionResourceData(@PathVariable("decisionId") String decisionId);
 
     @GetMapping(value = PATH_DEPLOYMENTS + "/{deploymentId}", produces = MediaType.APPLICATION_JSON_VALUE)
