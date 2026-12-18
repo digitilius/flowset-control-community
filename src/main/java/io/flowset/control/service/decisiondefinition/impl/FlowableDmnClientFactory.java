@@ -12,6 +12,7 @@ import io.flowset.control.exception.EngineNotSelectedException;
 import io.flowset.control.restsupport.FeignClientCreationContext;
 import io.flowset.control.restsupport.FeignClientProvider;
 import io.flowset.control.restsupport.flowable.FlowableDmnApiClient;
+import io.flowset.control.restsupport.flowable.FlowableDmnResourceAcceptInterceptor;
 import io.flowset.control.restsupport.flowable.FlowableDmnUrls;
 import io.flowset.control.restsupport.flowable.FlowableEngineInfo;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
@@ -63,11 +64,15 @@ public class FlowableDmnClientFactory {
     public FlowableDmnApiClient createClient(BpmEngine engine) {
         String dmnUrl = dmnBaseUrl(engine);
         RequestInterceptor authInterceptor = engineAuthenticator.createLockAwareAuthInterceptor(engine);
+        RequestInterceptor dmnInterceptors = template -> {
+            authInterceptor.apply(template);
+            new FlowableDmnResourceAcceptInterceptor().apply(template);
+        };
         FeignClientCreationContext<FlowableDmnApiClient> context =
                 new FeignClientCreationContext<>(FlowableDmnApiClient.class)
                         .setUrl(dmnUrl)
                         .setErrorDecoder(errorDecoder)
-                        .setRequestInterceptor(authInterceptor);
+                        .setRequestInterceptor(dmnInterceptors);
         return feignClientProvider.createClient(context);
     }
 

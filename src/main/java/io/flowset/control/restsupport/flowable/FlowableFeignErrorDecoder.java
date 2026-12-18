@@ -12,6 +12,7 @@ import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
@@ -54,12 +55,44 @@ public class FlowableFeignErrorDecoder implements ErrorDecoder {
         }
 
         String detail = StringUtils.isNotBlank(error.getException()) ? error.getException() : error.getMessage();
+        if (StringUtils.isBlank(detail)) {
+            detail = response.reason();
+        }
+        String responseMessage = formatResponseMessage(response.status(), detail);
         Exception transport = defaultErrorDecoder.decode(methodKey, buffered);
+        int httpStatus = response.status();
+        int causeStatus = transport instanceof feign.FeignException feignException
+                ? feignException.status()
+                : httpStatus;
         return new RemoteProcessEngineException(
-                "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, detail), transport)
-                .withResponseMessage(detail)
-                .withEngineExceptionType(error.getMessage())
-                .withHttpStatus(response.status());
+                "Error during remote BPM engine invocation of %s: %s".formatted(methodKey, responseMessage), transport)
+                .withResponseMessage(responseMessage)
+                .withEngineExceptionType(summaryLabel(httpStatus, error.getMessage()))
+                .withHttpStatus(causeStatus >= 0 ? causeStatus : httpStatus);
+    }
+
+    protected static String formatResponseMessage(int httpStatus, String detail) {
+        return "HTTP %d: %s".formatted(httpStatus, StringUtils.defaultString(detail));
+    }
+
+    /**
+     * Prefer HTTP status for the short label when Flowable's {@code message} field does not match the status code
+     * (e.g. Spring {@code 406 Not Acceptable} bodies).
+     */
+    protected static String summaryLabel(int httpStatus, @Nullable String errorInfoMessage) {
+        if (StringUtils.isBlank(errorInfoMessage)) {
+            return "HTTP " + httpStatus;
+        }
+        if (httpStatus == 403 && StringUtils.containsIgnoreCase(errorInfoMessage, "Forbidden")) {
+            return errorInfoMessage;
+        }
+        if (httpStatus == 401 && StringUtils.containsIgnoreCase(errorInfoMessage, "Unauthorized")) {
+            return errorInfoMessage;
+        }
+        if (httpStatus == 404 && StringUtils.containsIgnoreCase(errorInfoMessage, "Not found")) {
+            return errorInfoMessage;
+        }
+        return "HTTP " + httpStatus;
     }
 
     protected FlowableErrorResponse readError(byte[] body) {

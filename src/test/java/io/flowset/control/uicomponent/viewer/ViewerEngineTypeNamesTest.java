@@ -15,7 +15,7 @@ class ViewerEngineTypeNamesTest {
     @Test
     void flowableMapsToUiKitEngineName() {
         assertThat(ViewerEngineTypeNames.forViewer(EngineType.FLOWABLE))
-                .isEqualTo(ViewerEngineTypeNames.FLOWABLE_UI_KIT);
+                .isEqualTo("FLOWABLE");
     }
 
     @Test

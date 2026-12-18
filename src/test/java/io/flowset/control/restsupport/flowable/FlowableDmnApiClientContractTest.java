@@ -105,12 +105,14 @@ class FlowableDmnApiClientContractTest {
     @DisplayName("Decision DMN XML is returned as bytes from resourcedata")
     void givenDecision_whenGetResourceData_thenXmlBytesReturned() throws IOException {
         AtomicReference<String> rawPath = new AtomicReference<>();
+        AtomicReference<String> acceptHeader = new AtomicReference<>();
         String xml = """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"><decision id="credit-check"/></definitions>
                 """;
         server = server((exchange, path) -> {
             rawPath.set(exchange.getRequestURI().getRawPath());
+            acceptHeader.set(exchange.getRequestHeaders().getFirst("Accept"));
             write(exchange, 200, xml, MediaType.TEXT_XML_VALUE);
         });
 
@@ -118,6 +120,7 @@ class FlowableDmnApiClientContractTest {
 
         assertThat(rawPath.get()).contains("/dmn-repository/decisions/");
         assertThat(rawPath.get()).endsWith("/resourcedata");
+        assertThat(acceptHeader.get()).isEqualTo(MediaType.APPLICATION_XML_VALUE);
         assertThat(new String(body, StandardCharsets.UTF_8)).isEqualTo(xml);
     }
 
@@ -177,6 +180,10 @@ class FlowableDmnApiClientContractTest {
         String url = "http://127.0.0.1:" + server.getAddress().getPort();
         RequestInterceptor basic = template -> template.header("Authorization", "Basic "
                 + Base64.getEncoder().encodeToString("admin:test".getBytes(StandardCharsets.UTF_8)));
+        RequestInterceptor interceptors = template -> {
+            basic.apply(template);
+            new FlowableDmnResourceAcceptInterceptor().apply(template);
+        };
         ObjectProvider<FeignHttpMessageConverters> converters = new ObjectProvider<>() {
         };
         return Feign.builder()
@@ -196,7 +203,7 @@ class FlowableDmnApiClientContractTest {
                 }))
                 .errorDecoder(new FlowableFeignErrorDecoder())
                 .client(new Client.Default(null, null))
-                .requestInterceptor(basic)
+                .requestInterceptor(interceptors)
                 .target(FlowableDmnApiClient.class, url);
     }
 
