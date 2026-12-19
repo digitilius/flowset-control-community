@@ -184,6 +184,10 @@ public class MainView extends StandardMainView {
                 .withChildrenItems("decisions", "decisionInstances")
                 .withTitle(messageBundle.getMessage("menu.dmnGroup.label")));
 
+        menu.addMenuItem(new ControlListMenu.GroupLabelMenuItem("cmmnLabel")
+                .withChildrenItems("caseDefinitions", "caseInstances")
+                .withTitle(messageBundle.getMessage("menu.cmmnGroup.label")));
+
         menu.addMenuItem(new ControlListMenu.GroupLabelMenuItem("systemLabel")
                 .withChildrenItems("deployments", "batches", "administration")
                 .withTitle(messageBundle.getMessage("menu.systemGroup.label")));

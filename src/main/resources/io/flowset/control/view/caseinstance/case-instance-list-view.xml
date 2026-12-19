@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://caseInstanceListView.title"
+      focusComponent="caseInstancesGrid">
+    <data>
+        <collection id="caseInstancesDc" class="io.flowset.control.entity.cmmn.CaseInstanceData">
+            <loader id="caseInstancesDl" readOnly="true"/>
+        </collection>
+        <instance id="caseInstanceFilterDc" class="io.flowset.control.entity.cmmn.CaseInstanceFilter"/>
+    </data>
+    <facets>
+        <urlQueryParameters id="urlQueryParameters"/>
+    </facets>
+    <actions>
+        <action id="applyFilter" text="msg:///actions.Apply" icon="SEARCH"/>
+    </actions>
+    <layout>
+        <hbox id="filterPanel" width="100%" padding="true" spacing="false">
+            <details id="filterDetails" opened="true" width="100%" summaryText="msg://filter">
+                <formLayout id="filterFormLayout" dataContainer="caseInstanceFilterDc">
+                    <responsiveSteps>
+                        <responsiveStep minWidth="0" columns="1"/>
+                        <responsiveStep minWidth="28em" columns="2"/>
+                        <responsiveStep minWidth="42em" columns="3"/>
+                    </responsiveSteps>
+                    <textField id="caseInstanceIdField" property="caseInstanceId" clearButtonVisible="true"/>
+                    <textField id="caseDefinitionKeyField" property="caseDefinitionKey" clearButtonVisible="true"/>
+                    <textField id="businessKeyField" property="businessKey" clearButtonVisible="true"/>
+                    <checkbox id="activeOnlyCb" property="activeOnly"/>
+                    <hbox alignSelf="END">
+                        <button id="applyFilterBtn" action="applyFilter" themeNames="primary" icon="SEARCH"/>
+                        <button id="clearBtn" text="msg:///actions.Clear" icon="CLOSE_SMALL"/>
+                    </hbox>
+                </formLayout>
+            </details>
+        </hbox>
+        <hbox id="buttonsPanel" classNames="buttons-panel">
+            <button id="refreshBtn" action="caseInstancesGrid.refresh" themeNames="primary success"/>
+            <simplePagination id="caseInstancesPagination" dataLoader="caseInstancesDl"/>
+        </hbox>
+        <dataGrid id="caseInstancesGrid" width="100%" minHeight="20em" dataContainer="caseInstancesDc">
+            <actions>
+                <action id="refresh" type="list_refresh"/>
+                <action id="edit" type="list_edit" visible="false"/>
+            </actions>
+            <columns resizable="true">
+                <column property="caseInstanceId">
+                    <fragmentRenderer class="io.flowset.control.view.caseinstance.column.CaseInstanceIdColumnFragment"/>
+                </column>
+                <column property="caseDefinitionKey"/>
+                <column property="businessKey"/>
+                <column property="instanceState"/>
+                <column property="startTime"/>
+                <column property="endTime"/>
+            </columns>
+            <emptyStateComponent>
+                <vbox id="emptyStateBox" height="100%" alignItems="CENTER" justifyContent="CENTER" width="100%"/>
+            </emptyStateComponent>
+        </dataGrid>
+    </layout>
+</view>

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view">
+    <data>
+        <instance id="caseDefinitionDc" class="io.flowset.control.entity.cmmn.CaseDefinitionData">
+            <loader id="caseDefinitionDl" readOnly="true"/>
+        </instance>
+    </data>
+    <actions>
+        <action id="closeAction" type="view_close" text="msg:///actions.Close"/>
+    </actions>
+    <layout spacing="false" padding="false" expand="box" height="100%">
+        <hbox id="box" width="100%" spacing="false" classNames="overflow-hidden">
+            <split id="rootBox" orientation="VERTICAL" splitterPosition="65" themeNames="splitter-spacing" width="100%"
+                   height="100%">
+                <vbox width="100%" height="100%" themeNames="spacing-s" padding="false" classNames="pt-s pb-s relative">
+                    <hbox padding="false" themeNames="spacing-l" width="100%" alignItems="CENTER" classNames="pl-s pr-s">
+                        <comboBox id="versionComboBox" required="true" width="8em"
+                                  label="msg://io.flowset.control.entity.cmmn/CaseDefinitionData.version" classNames="pt-0"/>
+                    </hbox>
+                    <vbox id="diagramBox" height="100%" width="100%" classNames="case-details-diagram-box"/>
+                </vbox>
+                <div classNames="p-s">
+                    <tabSheet id="tabSheet" width="100%" height="100%" themeNames="ide-scroll-buttons bordered" classNames="box-border flex-grow">
+                        <tab id="caseInstancesTab" label="msg://caseInstancesTab.label">
+                            <fragment class="io.flowset.control.view.casedefinition.CaseInstancesFragment"
+                                      id="caseInstancesFragment"/>
+                        </tab>
+                        <tab id="cmmnXmlTab" label="msg://tab.xml">
+                            <codeEditor id="cmmnXmlEditor" mode="XML" readOnly="true" width="100%" height="100%"/>
+                        </tab>
+                    </tabSheet>
+                </div>
+            </split>
+            <fragment id="generalPanel" class="io.flowset.control.view.casedefinition.detail.GeneralPanelFragment"/>
+        </hbox>
+        <hbox id="detailActions" classNames="pl-s pr-s">
+            <button id="closeButton" action="closeAction"/>
+        </hbox>
+    </layout>
+</view>
