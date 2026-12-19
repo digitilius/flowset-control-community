@@ -91,6 +91,20 @@ public enum EngineType implements EnumClass<String> {
     }
 
     /**
+     * CMMN case-definition deploy (Phase 7).
+     */
+    public boolean supportsCaseDefinitionDeploy() {
+        return family == EngineFamily.FLOWABLE;
+    }
+
+    /**
+     * CMMN case definitions list, case instances, and related UI surfaces (Phase 7).
+     */
+    public boolean supportsCmmnUi() {
+        return family == EngineFamily.FLOWABLE;
+    }
+
+    /**
      * Jobs list, detail, and runtime jobs tab (Phase 5).
      */
     public boolean supportsJobs() {
