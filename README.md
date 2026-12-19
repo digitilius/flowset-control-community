@@ -32,11 +32,11 @@ Flowset Control Community can connect to multiple engine families:
 | Family | Engine types | REST API |
 |--------|----------------|----------|
 | Camunda 7–compatible | Camunda 7, Operaton, Fluxnova, CIB seven | Camunda 7 `engine-rest` |
-| Flowable | Flowable (OSS **8.0.0** BPMN + DMN) | Flowable Process API; DMN API at `/dmn-api` (see below) |
+| Flowable | Flowable (OSS **8.0.0** BPMN + DMN + CMMN) | Flowable Process API; DMN at `/dmn-api` and CMMN at `/cmmn-api` (see below) |
 
 **Camunda 7–compatible engines** support the full community feature set, including DMN (decision definitions and instances), external tasks, batch operations, and migration where the engine exposes them.
 
-**Flowable** (Process API + DMN) supports:
+**Flowable** (Process API + DMN + CMMN) supports:
 
 - **Deployments** and **process definitions** — view, BPMN diagram/XML, suspend, activate, delete
 - **Process instances** — start, view, suspend, activate, terminate
@@ -47,17 +47,18 @@ Flowset Control Community can connect to multiple engine families:
 - **Runtime incidents** — dead-letter jobs with stack traces; retry via move back to the executable queue (engine default retry count)
 - **Dashboard** — statistics and the incidents card
 - **DMN** — decision definitions and decision instances (see [Flowable DMN](#flowable-dmn))
+- **CMMN** — case definitions and case instances (see [Flowable CMMN](#flowable-cmmn))
 
 The following are **not** enabled for Flowable yet: external tasks, batch operations, and migration. Camunda-only deployment and termination options (for example skip listeners / IO mappings) are hidden for Flowable connections.
 
-**Connecting to Flowable:** In **BPM engines**, choose engine type **Flowable** and set the **Base URL** to the Process API root only (DMN is not a separate connection setting):
+**Connecting to Flowable:** In **BPM engines**, choose engine type **Flowable** and set the **Base URL** to the Process API root only (DMN and CMMN are not separate connection settings):
 
 - [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable 8): `http://localhost:8080/process-api` when started with `./gradlew bootRun`, or `http://127.0.0.1:8085/process-api` with its Docker Compose stack
 - Official REST WAR (`flowable/flowable-rest`): `http://localhost:8080/flowable-rest/service` (see [docker-compose/docker-compose-flowable.yaml](docker-compose/docker-compose-flowable.yaml))
 
-Flowset Control derives the DMN REST base URL from this Process API URL (for example `…/process-api` → `…/dmn-api`, `…/flowable-rest/service` → `…/flowable-rest/dmn-api`).
+Flowset Control derives the DMN and CMMN REST base URLs from this Process API URL (for example `…/process-api` → `…/dmn-api` and `…/cmmn-api`, `…/flowable-rest/service` → `…/flowable-rest/dmn-api` and `…/flowable-rest/cmmn-api`).
 
-Enable **HTTP Basic** authentication with an administrator account that can call `GET /management/**` (required for the connection version check). On digitilius/flowable-engine use `ENGINE_ADMIN_USER` / `ENGINE_ADMIN_PASSWORD`; the application account cannot access `/management/**`. Configure the engine history level to **`audit`** or **`full`** so historic process instances, tasks, activities, variables, and DMN executions are available in the UI.
+Enable **HTTP Basic** authentication with an administrator account that can call `GET /management/**` (required for the connection version check). On digitilius/flowable-engine use `ENGINE_ADMIN_USER` / `ENGINE_ADMIN_PASSWORD`; the application account cannot access `/management/**`. Configure the engine history level to **`audit`** or **`full`** so historic process instances, tasks, activities, variables, DMN executions, and CMMN history are available in the UI.
 
 #### Flowable DMN <a name="flowable-dmn"></a>
 
@@ -78,6 +79,24 @@ Enable **HTTP Basic** authentication with an administrator account that can call
 - On the **Decisions** list there is no **version tag** filter; on **decision instances** the **evaluated after/before** range filter and **process definition** filter/column are hidden (**evaluation time** is still shown)
 - **Deployment id** for a decision is shown but not linked (DMN deployments are separate from process deployments)
 - BPMN **diagrams** need explicit diagram interchange in the model; without it the viewer may appear empty
+
+#### Flowable CMMN <a name="flowable-cmmn"></a>
+
+**Engine requirements.** The BPM engine must expose Flowable’s CMMN REST API at `/cmmn-api` next to the Process API. For a Spring Boot engine, add `flowable-spring-boot-starter-cmmn-rest` on the classpath (and allow authenticated access to `/cmmn-api/**` in security configuration). No extra URL field is needed in Flowset Control: only the Process API base URL is configured; `/cmmn-api` is resolved automatically from that REST URL.
+
+**Supported in the UI** (Flowable connections only; menus are hidden for Camunda):
+
+- **CMMN** menu — **Case definitions** and **Case instances**
+- **Case definitions** — list (filter by key/name, latest versions) and detail; CMMN XML tab; PNG diagram when the model includes CMMNDI layout; version history; case instances for the definition; **Start case** (runtime case instance with optional variables and business key)
+- **Case instances** — single list for **active** and **completed** cases (instance state filter); filters by definition key and business key; detail with **stage overview** strip, **plan items** table (stages, tasks, milestones, and other item states), **milestones** tab, **variables** (runtime or historic depending on instance state), **human tasks** tab with **claim**, **unclaim**, and **complete** on active cases, **terminate** for active cases, and a **diagram** tab (PNG from the engine for active instances)
+- **Upload** — `.cmmn`, `.cmmn.xml`, `.cmmn10.xml`, and `.cmmn11.xml` via **Deployments → Create** (or deploy actions); mixed **BPMN + DMN + CMMN** uploads deploy to the process, DMN, and CMMN APIs separately with a per-file outcome summary (after a **CMMN-only** upload you are taken to the case definitions list or a single new case definition)
+
+**Limitations compared with a full case-management workbench:**
+
+- **CMMN 1.1** namespace only (models without the OMG CMMN 1.1 model namespace are rejected before deploy)
+- Case **diagrams** are static PNG images from the engine; there is **no runtime highlighting** of active plan items on the diagram
+- No **plan-item actions** (for example manual trigger, enable, disable, or change state on individual plan items)
+- **Deployment id** for a case definition is shown but not linked (CMMN deployments are separate from process deployments)
 
 Flowset Control Community is built using the open-source [Jmix](https://www.jmix.io) framework.
 
@@ -215,7 +234,7 @@ Clicking the button opens the **Upload deployment** view.
 |------|------------|
 | BPMN | `.bpmn`, `.bpmn20.xml` |
 | DMN | `.dmn`, `.dmn11.xml` |
-| CMMN | `.cmmn`, `.cmmn10.xml`, `.cmmn11.xml` |
+| CMMN | `.cmmn`, `.cmmn.xml`, `.cmmn10.xml`, `.cmmn11.xml` |
 | JSON form | `.form` |
 | HTML form | `.html`, `.htm` |
 | Script | `.js`, `.groovy`, `.py`, `.rb`, `.kts`, `.scala`, `.jexl` |
@@ -235,7 +254,7 @@ Select a file in the grid to preview its content (diagram, decision table, form,
 **Checks.** The file type is defined by the extension; an empty file, a file that is too large or a duplicate file name gets the **Error (N)** status. Clicking the status opens the list of the problems. The content of the files is checked by the engine on deployment.
 
 **Result.** Clicking **Deploy** sends the files to the engine, which creates a deployment only if it accepts all of them. If the engine rejects a file, nothing is deployed: the file gets the **Error** status with the number of problems, clicking the status opens the full report, and the other files are marked as **Not checked**, because the engine stops at the first rejected file.
-After a successful deployment, the details of the created deployment are opened (or, for **Flowable** DMN-only uploads, the decisions list or a single decision detail) and a notification shows the number of the deployed processes, decisions and forms.
+After a successful deployment, the details of the created deployment are opened (or, for **Flowable** DMN-only uploads, the decisions list or a single decision detail; for **Flowable** CMMN-only uploads, the case definitions list or a single case definition detail) and a notification shows the number of the deployed processes, decisions, case definitions, and forms.
 
 **Permissions.** The **Create** and **Deploy** buttons are available to users with the permission to create deployments (`deployment.create`). The permission covers every resource type.
 

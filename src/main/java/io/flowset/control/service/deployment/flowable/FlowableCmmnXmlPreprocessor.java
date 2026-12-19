@@ -25,7 +25,7 @@ public class FlowableCmmnXmlPreprocessor {
             "Flowable supports CMMN 1.1 only. Use namespace " + CMMN_11_NAMESPACE + " in the CMMN file.";
 
     private static final Pattern CMMN_11_NAMESPACE_PATTERN = Pattern.compile(
-            "xmlns\\s*=\\s*[\"']" + Pattern.quote(CMMN_11_NAMESPACE) + "[\"']",
+            "xmlns(?::\\w+)?\\s*=\\s*[\"']" + Pattern.quote(CMMN_11_NAMESPACE) + "[\"']",
             Pattern.CASE_INSENSITIVE);
 
     protected final FlowableDmnXmlPreprocessor leadingNoiseStripper;

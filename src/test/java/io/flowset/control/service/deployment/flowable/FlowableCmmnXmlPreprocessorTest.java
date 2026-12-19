@@ -38,6 +38,19 @@ class FlowableCmmnXmlPreprocessorTest {
     }
 
     @Test
+    @DisplayName("Prefixed xmlns declaration is accepted as CMMN 1.1")
+    void givenPrefixedXmlns_whenPrepareForDeploy_thenAccepted() {
+        String xml = """
+                <cmmn:definitions xmlns:cmmn="http://www.omg.org/spec/CMMN/20151109/MODEL">
+                  <cmmn:case id="c"/>
+                </cmmn:definitions>
+                """;
+        byte[] result = preprocessor.prepareForDeploy(xml.getBytes(StandardCharsets.UTF_8));
+        assertThat(new String(result, StandardCharsets.UTF_8))
+                .contains("xmlns:cmmn=\"http://www.omg.org/spec/CMMN/20151109/MODEL\"");
+    }
+
+    @Test
     @DisplayName("Leading XML declaration is stripped before namespace check")
     void givenXmlDeclaration_whenPrepareForDeploy_thenNamespacePreserved() {
         String xml = """
