@@ -258,12 +258,30 @@ class FlowableCaseInstanceServiceImplTest {
     }
 
     @Test
-    @DisplayName("Diagram returns null when engine responds with 404")
-    void givenMissingDiagram_whenGetDiagramImage_thenNull() {
-        when(api.getCaseInstance("ci-1")).thenReturn(ResponseEntity.ok(runtime("ci-1")));
+    @DisplayName("Active case falls back to case definition diagram when instance diagram is missing")
+    void givenMissingInstanceDiagram_whenGetDiagramImage_thenDefinitionDiagramReturned() {
+        FlowableCaseInstance active = runtime("ci-1");
+        active.setCaseDefinitionId("loan-case:1:abc");
+        when(api.getCaseInstance("ci-1")).thenReturn(ResponseEntity.ok(active));
         when(api.getCaseInstanceDiagram("ci-1")).thenThrow(remoteNotFound());
+        byte[] png = new byte[]{0x50, 0x4E, 0x47};
+        when(api.getCaseDefinitionImage("loan-case:1:abc")).thenReturn(ResponseEntity.ok(png));
 
-        assertThat(service.getDiagramImage("ci-1")).isNull();
+        assertThat(service.getDiagramImage("ci-1")).isEqualTo(png);
+    }
+
+    @Test
+    @DisplayName("Finished case uses case definition diagram when runtime diagram is unavailable")
+    void givenHistoricCase_whenGetDiagramImage_thenDefinitionDiagramReturned() {
+        when(api.getCaseInstance("ci-1")).thenThrow(remoteNotFound());
+        FlowableHistoricCaseInstance historic = historic("ci-1");
+        historic.setCaseDefinitionId("loan-case:2:abc");
+        when(api.getHistoricCaseInstance("ci-1")).thenReturn(ResponseEntity.ok(historic));
+        byte[] png = new byte[]{1, 2, 3};
+        when(api.getCaseDefinitionImage("loan-case:2:abc")).thenReturn(ResponseEntity.ok(png));
+
+        assertThat(service.getDiagramImage("ci-1")).isEqualTo(png);
+        verify(api, org.mockito.Mockito.never()).getCaseInstanceDiagram(anyString());
     }
 
     @Test

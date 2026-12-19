@@ -20,5 +20,5 @@ import lombok.Setter;
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public class FlowableCmmnTaskUpdateRequest {
 
-  private String assignee;
+    private String assignee;
 }
