@@ -18,7 +18,7 @@ public enum DeploymentResourceType implements EnumClass<String> {
 
     BPMN("bpmn", List.of(".bpmn", ".bpmn20.xml")),
     DMN("dmn", List.of(".dmn", ".dmn11.xml")),
-    CMMN("cmmn", List.of(".cmmn", ".cmmn10.xml", ".cmmn11.xml")),
+    CMMN("cmmn", List.of(".cmmn", ".cmmn.xml", ".cmmn10.xml", ".cmmn11.xml")),
     CAMUNDA_FORM("camundaForm", List.of(".form")),
     HTML_FORM("htmlForm", List.of(".html", ".htm")),
     SCRIPT("script", List.of(".js", ".groovy", ".py", ".rb", ".kts", ".scala", ".jexl")),

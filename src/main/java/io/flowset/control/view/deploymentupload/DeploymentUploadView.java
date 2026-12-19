@@ -41,7 +41,10 @@ import io.flowset.control.service.deployment.DeploymentFileOutcome;
 import io.flowset.control.service.deployment.DeploymentService;
 import io.flowset.control.entity.deployment.DeploymentResourceStatus;
 import io.flowset.control.service.engine.EngineTenantProvider;
+import io.flowset.control.entity.cmmn.CaseDefinitionData;
 import io.flowset.control.entity.decisiondefinition.DecisionDefinitionData;
+import io.flowset.control.view.casedefinition.CaseDefinitionDetailView;
+import io.flowset.control.view.casedefinition.CaseDefinitionListView;
 import io.flowset.control.view.decisiondefinition.DecisionDefinitionDetailView;
 import io.flowset.control.view.decisiondefinition.DecisionDefinitionListView;
 import io.flowset.control.view.deploymentdata.DeploymentDetailView;
@@ -405,6 +408,7 @@ public class DeploymentUploadView extends StandardView {
         String kindLabel = switch (outcome.kind()) {
             case PROCESS_DEPLOYMENT -> messageBundle.getMessage("deploymentUpload.fileOutcome.process");
             case DMN_DEPLOYMENT -> messageBundle.getMessage("deploymentUpload.fileOutcome.dmn");
+            case CMMN_DEPLOYMENT -> messageBundle.getMessage("deploymentUpload.fileOutcome.cmmn");
             case SKIPPED -> messageBundle.getMessage("deploymentUpload.fileOutcome.skipped");
         };
         String base = outcome.resourceName() + ": " + kindLabel;
@@ -443,6 +447,14 @@ public class DeploymentUploadView extends StandardView {
             }
             return this::navigateToDecisionDefinitions;
         }
+        if (shouldNavigateToCasesAfterUpload(result)) {
+            List<String> caseDefinitionIds = result.getDeployedCaseDefinitions();
+            if (caseDefinitionIds.size() == 1) {
+                String caseDefinitionId = caseDefinitionIds.getFirst();
+                return () -> navigateToCaseDefinition(caseDefinitionId);
+            }
+            return this::navigateToCaseDefinitions;
+        }
         String deploymentId = result.getId();
         if (StringUtils.isNotBlank(deploymentId)) {
             return () -> navigateToDeployment(deploymentId);
@@ -455,7 +467,17 @@ public class DeploymentUploadView extends StandardView {
             return false;
         }
         return result.getDeployedProcessDefinitions().isEmpty()
+                && result.getDeployedCaseDefinitions().isEmpty()
                 && !result.getDeployedDecisionDefinitions().isEmpty();
+    }
+
+    protected boolean shouldNavigateToCasesAfterUpload(CreatedDeployment result) {
+        if (engineService.getSelectedEngineType() != EngineType.FLOWABLE) {
+            return false;
+        }
+        return result.getDeployedProcessDefinitions().isEmpty()
+                && result.getDeployedDecisionDefinitions().isEmpty()
+                && !result.getDeployedCaseDefinitions().isEmpty();
     }
 
     @Nullable
@@ -501,6 +523,20 @@ public class DeploymentUploadView extends StandardView {
         viewNavigators.detailView(this, DecisionDefinitionData.class)
                 .withViewClass(DecisionDefinitionDetailView.class)
                 .withRouteParameters(new RouteParameters("id", decisionDefinitionId))
+                .withBackwardNavigation(false)
+                .navigate();
+    }
+
+    protected void navigateToCaseDefinitions() {
+        viewNavigators.view(this, CaseDefinitionListView.class)
+                .withBackwardNavigation(false)
+                .navigate();
+    }
+
+    protected void navigateToCaseDefinition(String caseDefinitionId) {
+        viewNavigators.detailView(this, CaseDefinitionData.class)
+                .withViewClass(CaseDefinitionDetailView.class)
+                .withRouteParameters(new RouteParameters("id", caseDefinitionId))
                 .withBackwardNavigation(false)
                 .navigate();
     }
