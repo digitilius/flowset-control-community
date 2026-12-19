@@ -34,6 +34,9 @@ import io.flowset.control.service.deployment.DeploymentFileOutcome;
 import io.flowset.control.service.deployment.DeploymentFileOutcome.DeploymentFileOutcomeKind;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
 import io.flowset.control.service.deployment.DeploymentService;
+import io.flowset.control.service.deployment.flowable.FlowableCmmnDeployService;
+import io.flowset.control.service.deployment.flowable.FlowableCmmnDeployService.FlowableCmmnDeployResult;
+import io.flowset.control.service.deployment.flowable.FlowableCmmnXmlPreprocessor;
 import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService;
 import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService.FlowableDmnDeployResult;
 import io.flowset.control.service.deployment.flowable.FlowableDmnXmlPreprocessor;
@@ -101,6 +104,7 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
     protected final FlowableDeploymentMapper deploymentMapper;
     protected final FlowableDeploymentResourceMapper resourceMapper;
     protected final FlowableDmnDeployService dmnDeployService;
+    protected final FlowableCmmnDeployService cmmnDeployService;
 
     public FlowableDeploymentServiceImpl(EngineService engineService,
                                          FeignClientProvider feignClientProvider,
@@ -109,7 +113,8 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
                                          EngineTenantProvider engineTenantProvider,
                                          FlowableDeploymentMapper deploymentMapper,
                                          FlowableDeploymentResourceMapper resourceMapper,
-                                         FlowableDmnDeployService dmnDeployService) {
+                                         FlowableDmnDeployService dmnDeployService,
+                                         FlowableCmmnDeployService cmmnDeployService) {
         this.engineService = engineService;
         this.feignClientProvider = feignClientProvider;
         this.engineAuthenticator = engineAuthenticator;
@@ -118,6 +123,7 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
         this.deploymentMapper = deploymentMapper;
         this.resourceMapper = resourceMapper;
         this.dmnDeployService = dmnDeployService;
+        this.cmmnDeployService = cmmnDeployService;
     }
 
     @Override
@@ -133,14 +139,19 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
             List<ResourceEntry> dmnEntries = allEntries.stream()
                     .filter(entry -> FlowableDmnXmlPreprocessor.isDmnFileName(entry.name()))
                     .toList();
+            List<ResourceEntry> cmmnEntries = allEntries.stream()
+                    .filter(entry -> FlowableCmmnXmlPreprocessor.isCmmnFileName(entry.name()))
+                    .toList();
             List<ResourceEntry> processEntries = allEntries.stream()
-                    .filter(entry -> !FlowableDmnXmlPreprocessor.isDmnFileName(entry.name()))
+                    .filter(entry -> !FlowableDmnXmlPreprocessor.isDmnFileName(entry.name())
+                            && !FlowableCmmnXmlPreprocessor.isCmmnFileName(entry.name()))
                     .toList();
 
             String tenantId = blankToNull(engineTenantProvider.getCurrentUserTenantId());
             List<DeploymentFileOutcome> fileOutcomes = new ArrayList<>();
             List<String> processDefinitionIds = new ArrayList<>();
             List<String> decisionDefinitionIds = new ArrayList<>();
+            List<String> caseDefinitionIds = new ArrayList<>();
 
             String primaryId = null;
             String primaryName = null;
@@ -176,13 +187,29 @@ public class FlowableDeploymentServiceImpl implements DeploymentService {
                 }
             }
 
+            for (ResourceEntry cmmnEntry : cmmnEntries) {
+                FlowableCmmnDeployResult cmmnResult = cmmnDeployService.deploy(
+                        cmmnEntry.name(), cmmnEntry.content(), tenantId);
+                caseDefinitionIds.addAll(cmmnResult.caseDefinitionIds());
+                String detail = cmmnResult.caseDefinitionIds().isEmpty()
+                        ? null
+                        : String.join(", ", cmmnResult.caseDefinitionIds());
+                fileOutcomes.add(new DeploymentFileOutcome(cmmnEntry.name(),
+                        DeploymentFileOutcomeKind.CMMN_DEPLOYMENT,
+                        cmmnResult.deploymentId(),
+                        detail));
+                if (primaryId == null) {
+                    primaryId = cmmnResult.deploymentId();
+                }
+            }
+
             return new CreatedDeployment(
                     primaryId,
                     primaryName,
                     primaryTime,
                     processDefinitionIds,
                     decisionDefinitionIds,
-                    List.of(),
+                    caseDefinitionIds,
                     fileOutcomes);
         } catch (Exception e) {
             Throwable rootCause = ExceptionUtils.getRootCause(e);

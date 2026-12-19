@@ -8,7 +8,7 @@ package io.flowset.control.service.deployment;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Per-resource outcome of a Flowable deployment upload (process and DMN APIs may be used in one request).
+ * Per-resource outcome of a Flowable deployment upload (process, DMN and CMMN APIs may be used in one request).
  */
 public record DeploymentFileOutcome(
         String resourceName,
@@ -19,6 +19,7 @@ public record DeploymentFileOutcome(
     public enum DeploymentFileOutcomeKind {
         PROCESS_DEPLOYMENT,
         DMN_DEPLOYMENT,
+        CMMN_DEPLOYMENT,
         SKIPPED
     }
 }

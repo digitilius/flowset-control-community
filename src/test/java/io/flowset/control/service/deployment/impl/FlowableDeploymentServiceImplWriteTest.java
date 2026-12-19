@@ -23,6 +23,8 @@ import io.flowset.control.service.deployment.CreatedDeployment;
 import io.flowset.control.service.deployment.DeploymentContext;
 import io.flowset.control.service.deployment.DeploymentFileOutcome;
 import io.flowset.control.service.deployment.DeploymentFileOutcome.DeploymentFileOutcomeKind;
+import io.flowset.control.service.deployment.flowable.FlowableCmmnDeployService;
+import io.flowset.control.service.deployment.flowable.FlowableCmmnDeployService.FlowableCmmnDeployResult;
 import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService;
 import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService.FlowableDmnDeployResult;
 import io.flowset.control.service.engine.EngineService;
@@ -81,6 +83,7 @@ class FlowableDeploymentServiceImplWriteTest {
     private final FlowableDeploymentMapper deploymentMapper = mock(FlowableDeploymentMapper.class);
     private final FlowableDeploymentResourceMapper resourceMapper = mock(FlowableDeploymentResourceMapper.class);
     private final FlowableDmnDeployService dmnDeployService = mock(FlowableDmnDeployService.class);
+    private final FlowableCmmnDeployService cmmnDeployService = mock(FlowableCmmnDeployService.class);
     private final AtomicReference<FeignClientCreationContext<?>> capturedContext = new AtomicReference<>();
     private final List<DefinitionCall> definitionCalls = new ArrayList<>();
 
@@ -116,9 +119,12 @@ class FlowableDeploymentServiceImplWriteTest {
         when(api.deleteDeployment(any(), any())).thenReturn(ResponseEntity.noContent().build());
         when(dmnDeployService.deploy(any(), any(), any()))
                 .thenReturn(new FlowableDmnDeployResult("dmn-dep-1", List.of("decision-1")));
+        when(cmmnDeployService.deploy(any(), any(), any()))
+                .thenReturn(new FlowableCmmnDeployResult("cmmn-dep-1", List.of("case-def-1")));
 
         service = new FlowableDeploymentServiceImpl(engineService, feignClientProvider, authenticator,
-                new FlowableFeignErrorDecoder(), tenantProvider, deploymentMapper, resourceMapper, dmnDeployService);
+                new FlowableFeignErrorDecoder(), tenantProvider, deploymentMapper, resourceMapper, dmnDeployService,
+                cmmnDeployService);
     }
 
     @ParameterizedTest
@@ -187,7 +193,7 @@ class FlowableDeploymentServiceImplWriteTest {
             "forms/invoice.form, invoice.zip",
             "diagram.png, diagram.zip"
     })
-    @DisplayName("Single non-BPMN non-DMN resource is wrapped into a one-entry zip")
+    @DisplayName("Single non-BPMN non-DMN non-CMMN resource is wrapped into a one-entry zip")
     void givenSingleNonBpmnResource_whenCreateDeployment_thenOneEntryZip(String resourceName, String archiveName)
             throws IOException {
         byte[] content = ("content of " + resourceName).getBytes(StandardCharsets.UTF_8);
@@ -226,6 +232,68 @@ class FlowableDeploymentServiceImplWriteTest {
             assertThat(outcome.kind()).isEqualTo(DeploymentFileOutcomeKind.DMN_DEPLOYMENT);
             assertThat(outcome.deploymentId()).isEqualTo("dmn-dep-1");
         });
+    }
+
+    @Test
+    @DisplayName("Single CMMN resource uses CMMN API once and does not call process deployment")
+    void givenSingleCmmnResource_whenCreateDeployment_thenCmmnApiUsed() throws IOException {
+        byte[] cmmn = """
+                <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" id="c1">
+                  <case id="oneTaskCase"/>
+                </definitions>
+                """.getBytes(StandardCharsets.UTF_8);
+
+        CreatedDeployment result = service.createDeployment(new DeploymentContext()
+                .withResource("case.cmmn", new ByteArrayInputStream(cmmn)));
+
+        verify(api, never()).createDeployment(any(), any(), any());
+        verify(cmmnDeployService).deploy(eq("case.cmmn"), any(), any());
+
+        assertThat(result.getId()).isEqualTo("cmmn-dep-1");
+        assertThat(result.getDeployedCaseDefinitions()).containsExactly("case-def-1");
+        assertThat(result.getDeployedProcessDefinitions()).isEmpty();
+        assertThat(result.getDeployedDecisionDefinitions()).isEmpty();
+        assertThat(result.getFileOutcomes()).singleElement().satisfies(outcome -> {
+            assertThat(outcome.resourceName()).isEqualTo("case.cmmn");
+            assertThat(outcome.kind()).isEqualTo(DeploymentFileOutcomeKind.CMMN_DEPLOYMENT);
+            assertThat(outcome.deploymentId()).isEqualTo("cmmn-dep-1");
+        });
+    }
+
+    @Test
+    @DisplayName("Mixed BPMN, DMN and CMMN resources trigger separate deployments on three APIs")
+    void givenBpmnDmnAndCmmn_whenCreateDeployment_thenSplitAcrossThreeApis() throws IOException {
+        byte[] bpmn = "<definitions/>".getBytes(StandardCharsets.UTF_8);
+        byte[] dmn = """
+                <definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" id="d1">
+                  <decision id="dec1"><decisionTable id="t1"/></decision>
+                </definitions>
+                """.getBytes(StandardCharsets.UTF_8);
+        byte[] cmmn = """
+                <definitions xmlns="http://www.omg.org/spec/CMMN/20151109/MODEL" id="c1">
+                  <case id="oneTaskCase"/>
+                </definitions>
+                """.getBytes(StandardCharsets.UTF_8);
+        definitionResponder = call -> page(List.of(definition("pd-mixed")), 1);
+
+        CreatedDeployment result = service.createDeployment(new DeploymentContext()
+                .withResource("process.bpmn", new ByteArrayInputStream(bpmn))
+                .withResource("rules.dmn", new ByteArrayInputStream(dmn))
+                .withResource("case.cmmn", new ByteArrayInputStream(cmmn)));
+
+        verify(api).createDeployment(any(), any(), any());
+        verify(dmnDeployService).deploy(eq("rules.dmn"), any(), any());
+        verify(cmmnDeployService).deploy(eq("case.cmmn"), any(), any());
+
+        assertThat(result.getId()).isEqualTo("dep-1");
+        assertThat(result.getDeployedProcessDefinitions()).containsExactly("pd-mixed");
+        assertThat(result.getDeployedDecisionDefinitions()).containsExactly("decision-1");
+        assertThat(result.getDeployedCaseDefinitions()).containsExactly("case-def-1");
+        assertThat(result.getFileOutcomes()).hasSize(3);
+        assertThat(result.getFileOutcomes().stream().map(DeploymentFileOutcome::kind))
+                .containsExactly(DeploymentFileOutcomeKind.PROCESS_DEPLOYMENT,
+                        DeploymentFileOutcomeKind.DMN_DEPLOYMENT,
+                        DeploymentFileOutcomeKind.CMMN_DEPLOYMENT);
     }
 
     @Test

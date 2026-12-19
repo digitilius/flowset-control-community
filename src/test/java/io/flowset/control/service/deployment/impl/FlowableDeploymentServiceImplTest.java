@@ -24,6 +24,7 @@ import io.flowset.control.restsupport.flowable.FlowableDeploymentResource;
 import io.flowset.control.restsupport.flowable.FlowableFeignErrorDecoder;
 import io.flowset.control.restsupport.flowable.FlowableProcessApiClient;
 import io.flowset.control.service.deployment.DeploymentLoadContext;
+import io.flowset.control.service.deployment.flowable.FlowableCmmnDeployService;
 import io.flowset.control.service.deployment.flowable.FlowableDmnDeployService;
 import io.flowset.control.service.engine.EngineService;
 import io.flowset.control.service.engine.EngineTenantProvider;
@@ -71,6 +72,7 @@ class FlowableDeploymentServiceImplTest {
     private final FlowableDeploymentMapper deploymentMapper = mock(FlowableDeploymentMapper.class);
     private final FlowableDeploymentResourceMapper resourceMapper = mock(FlowableDeploymentResourceMapper.class);
     private final FlowableDmnDeployService dmnDeployService = mock(FlowableDmnDeployService.class);
+    private final FlowableCmmnDeployService cmmnDeployService = mock(FlowableCmmnDeployService.class);
     private final RequestInterceptor lockAware = template -> {
     };
     private final AtomicReference<FeignClientCreationContext<?>> capturedContext = new AtomicReference<>();
@@ -122,7 +124,8 @@ class FlowableDeploymentServiceImplTest {
         });
 
         service = new FlowableDeploymentServiceImpl(engineService, feignClientProvider, authenticator,
-                new FlowableFeignErrorDecoder(), tenantProvider, deploymentMapper, resourceMapper, dmnDeployService);
+                new FlowableFeignErrorDecoder(), tenantProvider, deploymentMapper, resourceMapper, dmnDeployService,
+                cmmnDeployService);
     }
 
     @Test
