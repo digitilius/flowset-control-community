@@ -15,8 +15,11 @@ import io.flowset.control.service.batch.BatchService;
 import io.flowset.control.service.batch.impl.Camunda7BatchServiceImpl;
 import io.flowset.control.service.batch.impl.NoopBatchServiceImpl;
 import io.flowset.control.service.cmmn.CaseDefinitionService;
+import io.flowset.control.service.cmmn.CaseInstanceService;
 import io.flowset.control.service.cmmn.impl.FlowableCaseDefinitionServiceImpl;
+import io.flowset.control.service.cmmn.impl.FlowableCaseInstanceServiceImpl;
 import io.flowset.control.service.cmmn.impl.NoopCaseDefinitionServiceImpl;
+import io.flowset.control.service.cmmn.impl.NoopCaseInstanceServiceImpl;
 import io.flowset.control.service.dashboard.DashboardService;
 import io.flowset.control.service.dashboard.impl.Camunda7DashboardServiceImpl;
 import io.flowset.control.service.dashboard.impl.FlowableDashboardServiceImpl;
@@ -89,6 +92,7 @@ public class EngineOperationServiceProvider {
     protected final Map<EngineType, ActivityService> activityServiceMap = new ConcurrentHashMap<>();
     protected final Map<EngineType, BatchService> batchServiceMap = new ConcurrentHashMap<>();
     protected final Map<EngineType, CaseDefinitionService> caseDefinitionServiceMap = new ConcurrentHashMap<>();
+    protected final Map<EngineType, CaseInstanceService> caseInstanceServiceMap = new ConcurrentHashMap<>();
     protected final Map<EngineType, DashboardService> dashboardServiceMap = new ConcurrentHashMap<>();
     protected final Map<EngineType, DecisionDefinitionService> decisionDefinitionServiceMap = new ConcurrentHashMap<>();
     protected final Map<EngineType, DecisionInstanceService> decisionInstanceServiceMap = new ConcurrentHashMap<>();
@@ -130,6 +134,11 @@ public class EngineOperationServiceProvider {
     public CaseDefinitionService getCaseDefinitionService() {
         return getService(caseDefinitionServiceMap, engineService.getSelectedEngineType(), CaseDefinitionService.class,
                 NoopCaseDefinitionServiceImpl.class);
+    }
+
+    public CaseInstanceService getCaseInstanceService() {
+        return getService(caseInstanceServiceMap, engineService.getSelectedEngineType(), CaseInstanceService.class,
+                NoopCaseInstanceServiceImpl.class);
     }
 
     public DashboardService getDashboardService(@Nullable BpmEngine engine) {
@@ -197,6 +206,7 @@ public class EngineOperationServiceProvider {
         activityServiceMap.put(key, applicationContext.getBean(Camunda7ActivityServiceImpl.class));
         batchServiceMap.put(key, applicationContext.getBean(Camunda7BatchServiceImpl.class));
         caseDefinitionServiceMap.put(key, applicationContext.getBean(NoopCaseDefinitionServiceImpl.class));
+        caseInstanceServiceMap.put(key, applicationContext.getBean(NoopCaseInstanceServiceImpl.class));
         dashboardServiceMap.put(key, applicationContext.getBean(Camunda7DashboardServiceImpl.class));
         decisionDefinitionServiceMap.put(key, applicationContext.getBean(Camunda7DecisionDefinitionServiceImpl.class));
         decisionInstanceServiceMap.put(key, applicationContext.getBean(Camunda7DecisionInstanceServiceImpl.class));
@@ -213,8 +223,8 @@ public class EngineOperationServiceProvider {
 
     /**
      * Registers Flowable. The connection provider and read-only activity, deployment, process-definition,
-     * process-instance, user-task, variable, job, incident, decision-definition, decision-instance and case-definition
-     * services talk to the engine. Every other service is the {@code Noop}
+     * process-instance, user-task, variable, job, incident, decision-definition, decision-instance, case-definition
+     * and case-instance services talk to the engine. Every other service is the {@code Noop}
      * implementation, so a screen that reaches it gets an empty result instead of {@link IllegalStateException}.
      * Camunda-only actions and tabs stay hidden because Flowable is not Camunda 7-compatible.
      */
@@ -224,6 +234,7 @@ public class EngineOperationServiceProvider {
         activityServiceMap.put(key, applicationContext.getBean(FlowableActivityServiceImpl.class));
         batchServiceMap.put(key, applicationContext.getBean(NoopBatchServiceImpl.class));
         caseDefinitionServiceMap.put(key, applicationContext.getBean(FlowableCaseDefinitionServiceImpl.class));
+        caseInstanceServiceMap.put(key, applicationContext.getBean(FlowableCaseInstanceServiceImpl.class));
         dashboardServiceMap.put(key, applicationContext.getBean(FlowableDashboardServiceImpl.class));
         decisionDefinitionServiceMap.put(key, applicationContext.getBean(FlowableDecisionDefinitionServiceImpl.class));
         decisionInstanceServiceMap.put(key, applicationContext.getBean(FlowableDecisionInstanceServiceImpl.class));
