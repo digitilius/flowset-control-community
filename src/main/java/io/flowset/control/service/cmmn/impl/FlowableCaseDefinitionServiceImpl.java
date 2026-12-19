@@ -324,6 +324,7 @@ public class FlowableCaseDefinitionServiceImpl implements CaseDefinitionService 
                             null,
                             null,
                             null,
+                            null,
                             textFilter(engineTenantProvider.getCurrentUserTenantId()),
                             null,
                             0,

@@ -22,11 +22,13 @@
                         <responsiveStep minWidth="0" columns="1"/>
                         <responsiveStep minWidth="28em" columns="2"/>
                         <responsiveStep minWidth="42em" columns="3"/>
+                        <responsiveStep minWidth="56em" columns="4"/>
                     </responsiveSteps>
                     <textField id="caseInstanceIdField" property="caseInstanceId" clearButtonVisible="true"/>
                     <textField id="caseDefinitionKeyField" property="caseDefinitionKey" clearButtonVisible="true"/>
                     <textField id="businessKeyField" property="businessKey" clearButtonVisible="true"/>
-                    <checkbox id="activeOnlyCb" property="activeOnly"/>
+                    <comboBox id="instanceStateField" property="instanceState" clearButtonVisible="true"
+                              label="msg://caseInstanceList.stateFilter"/>
                     <hbox alignSelf="END">
                         <button id="applyFilterBtn" action="applyFilter" themeNames="primary" icon="SEARCH"/>
                         <button id="clearBtn" text="msg:///actions.Clear" icon="CLOSE_SMALL"/>
@@ -49,7 +51,9 @@
                 </column>
                 <column property="caseDefinitionKey"/>
                 <column property="businessKey"/>
-                <column property="instanceState"/>
+                <column property="instanceState">
+                    <fragmentRenderer class="io.flowset.control.view.caseinstance.column.CaseInstanceStateColumnFragment"/>
+                </column>
                 <column property="startTime"/>
                 <column property="endTime"/>
             </columns>
