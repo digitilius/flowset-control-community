@@ -141,6 +141,10 @@ public class MainView extends View<MainView> {
                 "caseDefinitions");
     }
 
+    public io.flowset.control.test_support.ui.view.caseinstance.CaseInstanceListView openCaseInstanceListView() {
+        return openItem(io.flowset.control.test_support.ui.view.caseinstance.CaseInstanceListView.class, "caseInstances");
+    }
+
     /**
      * Opens DMN -> "Decision Instances" from the main menu.
      *

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://cmmnTaskCompleteView.title">
+    <data>
+        <collection id="variablesDc" class="io.flowset.control.entity.variable.VariableInstanceData"/>
+    </data>
+    <actions>
+        <action id="completeWithoutVariablesAction" icon="CHECK" text="msg://completeWithoutVariables"
+                actionVariant="PRIMARY"/>
+        <action id="completeWithVariablesAction" icon="CHECK" text="msg://completeWithVariables"/>
+        <action id="cancelAction" type="view_close"/>
+    </actions>
+    <layout>
+        <span text="msg://cmmnTaskCompleteHint"/>
+        <vbox width="100%" padding="false" themeNames="spacing-s">
+            <h4 text="msg://variableGrid.title"/>
+            <hbox classNames="buttons-panel">
+                <button action="variablesGrid.add" themeNames="primary small"/>
+                <button action="variablesGrid.edit" themeNames="small"/>
+                <button action="variablesGrid.remove" themeNames="small"/>
+            </hbox>
+            <dataGrid id="variablesGrid" dataContainer="variablesDc" maxHeight="15em">
+                <columns>
+                    <column property="name"/>
+                    <column key="value" header="msg://variableValue.title" sortable="false"/>
+                    <column property="type"/>
+                </columns>
+                <actions>
+                    <action id="add" type="list_add"/>
+                    <action id="edit" type="list_edit"/>
+                    <action id="remove" type="list_remove"/>
+                </actions>
+            </dataGrid>
+        </vbox>
+        <hbox justifyContent="END" classNames="buttons-panel">
+            <button action="completeWithoutVariablesAction"/>
+            <button action="completeWithVariablesAction"/>
+            <button action="cancelAction"/>
+        </hbox>
+    </layout>
+</view>

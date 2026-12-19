@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<fragment xmlns="http://jmix.io/schema/flowui/fragment">
+    <data>
+        <instance id="caseInstanceDc" class="io.flowset.control.entity.cmmn.CaseInstanceData"/>
+    </data>
+    <content>
+        <hbox id="root" padding="false" alignItems="CENTER"/>
+    </content>
+</fragment>

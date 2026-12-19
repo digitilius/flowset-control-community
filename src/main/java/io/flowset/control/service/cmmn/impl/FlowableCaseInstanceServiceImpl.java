@@ -9,6 +9,7 @@ import feign.FeignException;
 import feign.utils.ExceptionUtils;
 import io.flowset.control.entity.cmmn.CaseInstanceData;
 import io.flowset.control.entity.cmmn.CaseInstanceFilter;
+import io.flowset.control.entity.cmmn.CaseInstanceState;
 import io.flowset.control.entity.cmmn.CaseMilestoneData;
 import io.flowset.control.entity.cmmn.CaseStageData;
 import io.flowset.control.entity.cmmn.CmmnHumanTaskData;
@@ -425,6 +426,7 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
                         textFilter(filter != null ? filter.getCaseDefinitionKey() : null),
                         textFilter(filter != null ? filter.getBusinessKey() : null),
                         finished,
+                        historicStateParam(filter),
                         textFilter(tenantId),
                         null,
                         page.start(),
@@ -616,15 +618,45 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
     }
 
     protected boolean useRuntimeApi(@Nullable CaseInstanceFilter filter) {
-        return filter != null && Boolean.TRUE.equals(filter.getActiveOnly());
+        return resolveStateFilter(filter) == CaseInstanceState.ACTIVE;
     }
 
     @Nullable
     protected Boolean historicFinishedFilter(@Nullable CaseInstanceFilter filter) {
-        if (filter == null || filter.getActiveOnly() == null) {
-            return filter != null && Boolean.FALSE.equals(filter.getActiveOnly()) ? Boolean.TRUE : null;
+        CaseInstanceState state = resolveStateFilter(filter);
+        if (state == CaseInstanceState.COMPLETED || state == CaseInstanceState.TERMINATED) {
+            return Boolean.TRUE;
         }
-        return Boolean.FALSE.equals(filter.getActiveOnly()) ? Boolean.TRUE : null;
+        if (filter != null && Boolean.FALSE.equals(filter.getActiveOnly())) {
+            return Boolean.TRUE;
+        }
+        return null;
+    }
+
+    @Nullable
+    protected String historicStateParam(@Nullable CaseInstanceFilter filter) {
+        CaseInstanceState state = resolveStateFilter(filter);
+        if (state == CaseInstanceState.COMPLETED) {
+            return "completed";
+        }
+        if (state == CaseInstanceState.TERMINATED) {
+            return "terminated";
+        }
+        return null;
+    }
+
+    @Nullable
+    protected CaseInstanceState resolveStateFilter(@Nullable CaseInstanceFilter filter) {
+        if (filter == null) {
+            return null;
+        }
+        if (filter.getInstanceState() != null) {
+            return filter.getInstanceState();
+        }
+        if (Boolean.TRUE.equals(filter.getActiveOnly())) {
+            return CaseInstanceState.ACTIVE;
+        }
+        return null;
     }
 
     protected List<CaseInstanceData> mapRuntime(@Nullable List<FlowableCaseInstance> instances) {

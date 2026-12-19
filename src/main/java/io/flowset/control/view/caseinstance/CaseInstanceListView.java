@@ -69,13 +69,12 @@ public class CaseInstanceListView extends AbstractListViewWithDelayedLoad<CaseIn
         filter.setCaseInstanceId(null);
         filter.setCaseDefinitionKey(null);
         filter.setBusinessKey(null);
-        filter.setActiveOnly(true);
+        filter.setInstanceState(null);
         urlQueryParamBinder.resetParameters();
     }
 
     protected void initFilter() {
         CaseInstanceFilter filter = metadata.create(CaseInstanceFilter.class);
-        filter.setActiveOnly(true);
         caseInstanceFilterDc.setItem(filter);
     }
 

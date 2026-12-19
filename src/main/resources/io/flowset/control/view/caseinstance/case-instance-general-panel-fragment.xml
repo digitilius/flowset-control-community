@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<fragment xmlns="http://jmix.io/schema/flowui/fragment">
+    <data>
+        <instance id="caseInstanceDc" class="io.flowset.control.entity.cmmn.CaseInstanceData" provided="true"/>
+    </data>
+    <actions>
+        <action id="viewCaseDefinitionAction" type="control_viewCaseDefinition"/>
+        <action id="copyCaseInstanceIdAction" type="control_copyComponentValueToClipboard">
+            <properties>
+                <property name="text" value=""/>
+            </properties>
+        </action>
+    </actions>
+    <content>
+        <flexLayout classNames="decision-slide-panel">
+            <flexLayout width="min-content" height="100%" classNames="bordered-container">
+                <vbox id="upperPanel" themeNames="spacing-s" classNames="decision-properties-panel" padding="false">
+                    <h4 text="msg://io.flowset.control.view.caseinstance/caseInstanceInformationHeader.text" classNames="pt-s pb-s pr-m pl-m"/>
+                    <formLayout dataContainer="caseInstanceDc" width="inherit" classNames="pt-s pb-s pr-m pl-m box-border">
+                        <responsiveSteps>
+                            <responsiveStep minWidth="0" columns="1"/>
+                        </responsiveSteps>
+                        <textField property="businessKey" readOnly="true" width="100%"/>
+                        <textField id="caseInstanceIdField" property="caseInstanceId" readOnly="true" width="100%">
+                            <suffix>
+                                <button icon="COPY_O" themeNames="tertiary-inline" action="copyCaseInstanceIdAction"/>
+                            </suffix>
+                        </textField>
+                        <textField property="caseDefinitionKey" readOnly="true" width="100%">
+                            <suffix>
+                                <button icon="EYE" themeNames="tertiary-inline" action="viewCaseDefinitionAction"/>
+                            </suffix>
+                        </textField>
+                        <textField property="instanceState" readOnly="true" width="100%"/>
+                        <textField property="startTime" readOnly="true" width="100%"/>
+                        <textField property="endTime" readOnly="true" width="100%"/>
+                    </formLayout>
+                </vbox>
+                <vbox themeNames="spacing-xs" classNames="shadow-s p-s decision-details-actions-panel" width="min-content">
+                    <button id="infoBtn" icon="INFO_CIRCLE" title="msg://io.flowset.control.view.caseinstance/viewCaseInstanceInformation.title"
+                            classNames="bordered-button" themeNames="small"/>
+                </vbox>
+            </flexLayout>
+        </flexLayout>
+    </content>
+</fragment>

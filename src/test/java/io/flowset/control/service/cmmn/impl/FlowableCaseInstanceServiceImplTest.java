@@ -139,7 +139,7 @@ class FlowableCaseInstanceServiceImplTest {
                     runtimeListCalls.add(call);
                     return ResponseEntity.ok(runtimeListResponder.apply(call));
                 });
-        when(api.listHistoricCaseInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(api.listHistoricCaseInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(invocation -> {
                     HistoricListCall call = historicListCall(invocation);
                     historicListCalls.add(call);
@@ -188,6 +188,22 @@ class FlowableCaseInstanceServiceImplTest {
         assertThat(historicListCalls).singleElement().satisfies(call -> {
             assertThat(call.businessKey()).isEqualTo("BK-1");
             assertThat(call.finished()).isTrue();
+        });
+    }
+
+    @Test
+    @DisplayName("Terminated state filter queries historic API with state=terminated")
+    void givenTerminatedState_whenFindAll_thenHistoricStateSent() {
+        CaseInstanceFilter filter = new CaseInstanceFilter();
+        filter.setInstanceState(CaseInstanceState.TERMINATED);
+        historicListResponder = call -> pageHistoric(List.of(historic("ci-term")), 1);
+
+        service.findAll(new CaseInstanceLoadContext().setFilter(filter));
+
+        assertThat(runtimeListCalls).isEmpty();
+        assertThat(historicListCalls).singleElement().satisfies(call -> {
+            assertThat(call.finished()).isTrue();
+            assertThat(call.state()).isEqualTo("terminated");
         });
     }
 
@@ -297,7 +313,7 @@ class FlowableCaseInstanceServiceImplTest {
                 0L,
                 Request.create(Request.HttpMethod.GET, "http://localhost/cmmn-api/cmmn-runtime/case-instances",
                         java.util.Map.of(), null, StandardCharsets.UTF_8, new RequestTemplate()));
-        when(api.listHistoricCaseInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(api.listHistoricCaseInstances(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenThrow(connectionFailure);
 
         assertThatThrownBy(() -> service.findAll(new CaseInstanceLoadContext()))
@@ -369,10 +385,11 @@ class FlowableCaseInstanceServiceImplTest {
                 invocation.getArgument(2),
                 invocation.getArgument(3),
                 invocation.getArgument(4),
-                invocation.getArgument(7),
+                invocation.getArgument(5),
                 invocation.getArgument(8),
                 invocation.getArgument(9),
-                invocation.getArgument(10));
+                invocation.getArgument(10),
+                invocation.getArgument(11));
     }
 
     private record RuntimeListCall(String id, String caseDefinitionId, String caseDefinitionKey, String businessKey,
@@ -380,7 +397,7 @@ class FlowableCaseInstanceServiceImplTest {
     }
 
     private record HistoricListCall(String caseInstanceId, String caseDefinitionId, String caseDefinitionKey,
-                                    String businessKey, Boolean finished, Integer start, Integer size, String sort,
-                                    String order) {
+                                    String businessKey, Boolean finished, String state, Integer start, Integer size,
+                                    String sort, String order) {
     }
 }

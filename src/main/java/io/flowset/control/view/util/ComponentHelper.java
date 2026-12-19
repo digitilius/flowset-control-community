@@ -21,6 +21,7 @@ import com.vaadin.flow.theme.lumo.LumoUtility;
 import io.flowset.control.entity.decisiondefinition.DecisionDefinitionData;
 import io.flowset.control.entity.engine.BpmEngine;
 import io.flowset.control.entity.processdefinition.ProcessDefinitionData;
+import io.flowset.control.entity.cmmn.CaseInstanceState;
 import io.flowset.control.entity.processinstance.ProcessInstanceState;
 import io.flowset.control.security.UserTimeZoneResolver;
 import io.flowset.control.service.engine.EngineService;
@@ -87,6 +88,37 @@ public class ComponentHelper {
         span.setId("processInstanceStateBadge");
         span.getElement().getThemeList().add("badge pill " + stateTheme);
 
+        Span text = uiComponents.create(Span.class);
+        text.setText(messages.getMessage(state));
+        span.add(icon, text);
+        return span;
+    }
+
+    public Span createCaseInstanceStateBadge(@Nullable CaseInstanceState state) {
+        if (state == null) {
+            return uiComponents.create(Span.class);
+        }
+        Icon icon;
+        String stateTheme;
+        switch (state) {
+            case COMPLETED -> {
+                icon = VaadinIcon.CHECK.create();
+                icon.addClassNames(LumoUtility.Padding.XSMALL);
+                stateTheme = "contrast";
+            }
+            case TERMINATED -> {
+                icon = VaadinIcon.CLOSE_SMALL.create();
+                icon.addClassNames(LumoUtility.Padding.XSMALL);
+                stateTheme = "error";
+            }
+            default -> {
+                icon = VaadinIcon.HOURGLASS.create();
+                icon.addClassNames(LumoUtility.Padding.XSMALL);
+                stateTheme = "success";
+            }
+        }
+        Span span = uiComponents.create(Span.class);
+        span.getElement().getThemeList().add("badge pill " + stateTheme);
         Span text = uiComponents.create(Span.class);
         text.setText(messages.getMessage(state));
         span.add(icon, text);

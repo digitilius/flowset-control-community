@@ -246,8 +246,8 @@ class FlowableCaseDefinitionServiceImplTest {
         historic.setTotal(42);
         historic.setData(List.of());
         when(api.listHistoricCaseInstances(
-                isNull(), eq("loan-case:1:abc"), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), eq(1),
-                isNull(), isNull())).thenReturn(ResponseEntity.ok(historic));
+                isNull(), eq("loan-case:1:abc"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0),
+                eq(1), isNull(), isNull())).thenReturn(ResponseEntity.ok(historic));
 
         assertThat(service.getCaseInstanceCount("loan-case:1:abc")).isEqualTo(42);
     }

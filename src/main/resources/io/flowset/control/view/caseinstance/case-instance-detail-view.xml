@@ -5,21 +5,89 @@
         <instance id="caseInstanceDc" class="io.flowset.control.entity.cmmn.CaseInstanceData">
             <loader id="caseInstanceDl" readOnly="true"/>
         </instance>
+        <collection id="planItemsDc" class="io.flowset.control.entity.cmmn.PlanItemInstanceData">
+            <loader id="planItemsDl" readOnly="true"/>
+        </collection>
+        <collection id="milestonesDc" class="io.flowset.control.entity.cmmn.CaseMilestoneData">
+            <loader id="milestonesDl" readOnly="true"/>
+        </collection>
+        <collection id="variablesDc" class="io.flowset.control.entity.variable.VariableInstanceData">
+            <loader id="variablesDl" readOnly="true"/>
+        </collection>
+        <collection id="humanTasksDc" class="io.flowset.control.entity.cmmn.CmmnHumanTaskData">
+            <loader id="humanTasksDl" readOnly="true"/>
+        </collection>
     </data>
+    <facets>
+        <dataLoadCoordinator auto="true"/>
+    </facets>
     <actions>
         <action id="closeAction" type="view_close" text="msg:///actions.Close"/>
     </actions>
-    <layout>
-        <vbox width="100%" themeNames="spacing-m" classNames="p-m">
-            <span text="msg://caseInstanceDetailPlaceholder"/>
-            <formLayout dataContainer="caseInstanceDc" width="100%">
-                <textField property="caseInstanceId" readOnly="true"/>
-                <textField property="businessKey" readOnly="true"/>
-                <textField property="caseDefinitionKey" readOnly="true"/>
-                <textField property="instanceState" readOnly="true"/>
-            </formLayout>
-        </vbox>
-        <hbox id="detailActions">
+    <layout expand="box" padding="false" spacing="false" height="100%">
+        <hbox id="box" width="100%" spacing="false" classNames="overflow-hidden">
+            <split orientation="VERTICAL" width="100%" height="100%" splitterPosition="55" themeNames="splitter-spacing">
+                <vbox width="100%" height="100%" themeNames="spacing-s" padding="false" classNames="pt-s pb-s">
+                    <hbox id="stageStripBox" width="100%" classNames="pl-s pr-s wrap" themeNames="spacing-s"/>
+                    <vbox id="diagramBox" height="100%" width="100%" classNames="case-details-diagram-box"/>
+                </vbox>
+                <div classNames="p-s">
+                    <tabSheet id="tabSheet" width="100%" height="100%" themeNames="ide-scroll-buttons bordered"
+                              classNames="box-border flex-grow">
+                        <tab id="planItemsTab" label="msg://planItemsTab.label">
+                            <dataGrid id="planItemsGrid" dataContainer="planItemsDc" width="100%" height="100%">
+                                <columns resizable="true">
+                                    <column property="name"/>
+                                    <column property="planItemDefinitionType"/>
+                                    <column property="state"/>
+                                </columns>
+                            </dataGrid>
+                        </tab>
+                        <tab id="milestonesTab" label="msg://milestonesTab.label">
+                            <dataGrid id="milestonesGrid" dataContainer="milestonesDc" width="100%" height="100%">
+                                <columns resizable="true">
+                                    <column property="name"/>
+                                    <column property="timestamp"/>
+                                </columns>
+                            </dataGrid>
+                        </tab>
+                        <tab id="variablesTab" label="msg://variablesTab.label">
+                            <dataGrid id="variablesGrid" dataContainer="variablesDc" width="100%" height="100%">
+                                <columns resizable="true">
+                                    <column property="name"/>
+                                    <column property="type"/>
+                                    <column key="value" header="msg://variableValue.title" sortable="false"/>
+                                </columns>
+                            </dataGrid>
+                        </tab>
+                        <tab id="humanTasksTab" label="msg://humanTasksTab.label">
+                            <vbox height="100%" width="100%" themeNames="spacing-xs" padding="false">
+                                <hbox classNames="buttons-panel">
+                                    <button action="humanTasksGrid.claim" themeNames="small primary"/>
+                                    <button action="humanTasksGrid.unclaim" themeNames="small"/>
+                                    <button action="humanTasksGrid.complete" themeNames="small success"/>
+                                </hbox>
+                                <dataGrid id="humanTasksGrid" dataContainer="humanTasksDc" width="100%" height="100%">
+                                    <actions>
+                                        <action id="claim" text="msg://claimHumanTask" icon="USER"/>
+                                        <action id="unclaim" text="msg://unclaimHumanTask" icon="USER"/>
+                                        <action id="complete" text="msg://completeHumanTask" icon="CHECK"/>
+                                    </actions>
+                                    <columns resizable="true">
+                                        <column property="name"/>
+                                        <column property="assignee"/>
+                                        <column property="createTime"/>
+                                    </columns>
+                                </dataGrid>
+                            </vbox>
+                        </tab>
+                    </tabSheet>
+                </div>
+            </split>
+            <fragment id="generalPanel" class="io.flowset.control.view.caseinstance.CaseInstanceGeneralPanelFragment"/>
+        </hbox>
+        <hbox id="detailActions" classNames="pl-s pr-s" alignItems="CENTER" themeNames="spacing-s">
+            <button id="terminateBtn" icon="TRASH" themeNames="error primary" text="msg://terminateCase"/>
             <button id="closeButton" action="closeAction"/>
         </hbox>
     </layout>

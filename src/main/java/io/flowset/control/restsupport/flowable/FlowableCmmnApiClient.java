@@ -133,6 +133,7 @@ public interface FlowableCmmnApiClient {
             @RequestParam(value = "caseDefinitionKey", required = false) String caseDefinitionKey,
             @RequestParam(value = "businessKey", required = false) String businessKey,
             @RequestParam(value = "finished", required = false) Boolean finished,
+            @RequestParam(value = "state", required = false) String state,
             @RequestParam(value = "tenantId", required = false) String tenantId,
             @RequestParam(value = "withoutTenantId", required = false) Boolean withoutTenantId,
             @RequestParam(value = "start", required = false) Integer start,
