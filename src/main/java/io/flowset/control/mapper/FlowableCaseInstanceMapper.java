@@ -24,8 +24,10 @@ import io.flowset.control.restsupport.flowable.FlowableRestVariable;
 import io.jmix.core.Metadata;
 import org.apache.commons.lang3.StringUtils;
 import org.jspecify.annotations.Nullable;
+import org.mapstruct.AfterMapping;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+import org.mapstruct.MappingTarget;
 import org.mapstruct.ObjectFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -66,6 +68,58 @@ public abstract class FlowableCaseInstanceMapper {
 
     @Mapping(target = "caseInstanceId", expression = "java(scopeCaseInstanceId(source))")
     public abstract CmmnHumanTaskData toCmmnHumanTaskData(FlowableCmmnTask source);
+
+    @AfterMapping
+    protected void enrichRuntimeDefinitionFields(@Nullable FlowableCaseInstance source,
+                                                   @MappingTarget CaseInstanceData target) {
+        if (source != null) {
+            applyParsedDefinitionId(target, source.getCaseDefinitionId());
+        }
+    }
+
+    @AfterMapping
+    protected void enrichHistoricDefinitionFields(@Nullable FlowableHistoricCaseInstance source,
+                                                  @MappingTarget CaseInstanceData target) {
+        if (source != null) {
+            applyParsedDefinitionId(target, source.getCaseDefinitionId());
+        }
+    }
+
+    protected void applyParsedDefinitionId(CaseInstanceData target, @Nullable String caseDefinitionId) {
+        ParsedDefinitionId parsed = parseDefinitionId(caseDefinitionId);
+        if (parsed == null) {
+            return;
+        }
+        if (StringUtils.isBlank(target.getCaseDefinitionKey())) {
+            target.setCaseDefinitionKey(parsed.key());
+        }
+        if (target.getCaseDefinitionVersion() == null) {
+            target.setCaseDefinitionVersion(parsed.version());
+        }
+    }
+
+    @Nullable
+    protected ParsedDefinitionId parseDefinitionId(@Nullable String definitionId) {
+        if (StringUtils.isBlank(definitionId)) {
+            return null;
+        }
+        String[] parts = definitionId.split(":", -1);
+        if (parts.length < 3) {
+            return null;
+        }
+        int versionPartIndex = parts.length - 2;
+        int version;
+        try {
+            version = Integer.parseInt(parts[versionPartIndex]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        String key = String.join(":", java.util.Arrays.copyOf(parts, versionPartIndex));
+        return key.isEmpty() ? null : new ParsedDefinitionId(key, version);
+    }
+
+    protected record ParsedDefinitionId(String key, Integer version) {
+    }
 
     @ObjectFactory
     protected CaseInstanceData createCaseInstanceData() {

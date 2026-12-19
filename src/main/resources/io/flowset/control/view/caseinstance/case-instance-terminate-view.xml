@@ -2,7 +2,7 @@
 <view xmlns="http://jmix.io/schema/flowui/view"
       title="msg://terminateCaseView.title">
     <actions>
-        <action id="terminateAction" type="view_ok" text="msg://terminate" actionVariant="PRIMARY" icon="TRASH"/>
+        <action id="terminateAction" text="msg://terminate" actionVariant="PRIMARY" icon="TRASH"/>
         <action id="cancelAction" type="view_close"/>
     </actions>
     <layout>

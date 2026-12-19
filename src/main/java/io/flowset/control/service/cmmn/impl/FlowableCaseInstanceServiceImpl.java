@@ -238,17 +238,18 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
     public byte[] getDiagramImage(String caseInstanceId) {
         try {
             FlowableCmmnApiClient client = createClient();
-            if (!isActive(client, caseInstanceId)) {
+            if (!existsForTenant(client, caseInstanceId)) {
                 return null;
             }
-            if (getRuntimeForCurrentTenant(client, caseInstanceId) == null) {
-                return null;
+            String caseDefinitionId = resolveCaseDefinitionId(client, caseInstanceId);
+            byte[] image = null;
+            if (isActive(client, caseInstanceId)) {
+                image = fetchRuntimeCaseInstanceDiagram(client, caseInstanceId);
             }
-            ResponseEntity<byte[]> response = client.getCaseInstanceDiagram(caseInstanceId);
-            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
-                return null;
+            if (image == null || image.length == 0) {
+                image = fetchCaseDefinitionDiagram(client, caseDefinitionId);
             }
-            return response.getBody();
+            return image;
         } catch (Exception e) {
             Throwable rootCause = ExceptionUtils.getRootCause(e);
             if (rootCause instanceof EngineNotSelectedException) {
@@ -267,6 +268,61 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
             }
             throw e;
         }
+    }
+
+    @Nullable
+    protected String resolveCaseDefinitionId(FlowableCmmnApiClient client, String caseInstanceId) {
+        FlowableCaseInstance runtime = getRuntimeForCurrentTenant(client, caseInstanceId);
+        if (runtime != null && StringUtils.isNotBlank(runtime.getCaseDefinitionId())) {
+            return runtime.getCaseDefinitionId();
+        }
+        String tenantId = engineTenantProvider.getCurrentUserTenantId();
+        FlowableHistoricCaseInstance historic = getHistoricForTenant(client, caseInstanceId, tenantId);
+        return historic != null ? historic.getCaseDefinitionId() : null;
+    }
+
+    @Nullable
+    protected byte[] fetchRuntimeCaseInstanceDiagram(FlowableCmmnApiClient client, String caseInstanceId) {
+        try {
+            ResponseEntity<byte[]> response = client.getCaseInstanceDiagram(caseInstanceId);
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return null;
+            }
+            return response.getBody();
+        } catch (RuntimeException e) {
+            if (isDiagramUnavailable(e)) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    @Nullable
+    protected byte[] fetchCaseDefinitionDiagram(FlowableCmmnApiClient client,
+                                                @Nullable String caseDefinitionId) {
+        if (StringUtils.isBlank(caseDefinitionId)) {
+            return null;
+        }
+        try {
+            ResponseEntity<byte[]> response = client.getCaseDefinitionImage(caseDefinitionId);
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return null;
+            }
+            return response.getBody();
+        } catch (RuntimeException e) {
+            if (isDiagramUnavailable(e)) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
+    protected boolean isDiagramUnavailable(RuntimeException error) {
+        Throwable rootCause = ExceptionUtils.getRootCause(error);
+        if (rootCause instanceof FeignException feignException && feignException.status() == 404) {
+            return true;
+        }
+        return isNotFound(error);
     }
 
     @Override

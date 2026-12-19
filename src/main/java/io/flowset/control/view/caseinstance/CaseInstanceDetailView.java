@@ -320,8 +320,21 @@ public class CaseInstanceDetailView extends StandardDetailView<CaseInstanceData>
     }
 
     protected void reloadHumanTasks() {
+        String selectedTaskId = humanTasksGrid.getSingleSelectedItem() != null
+                ? humanTasksGrid.getSingleSelectedItem().getId()
+                : null;
         humanTasksDl.load();
+        humanTasksGrid.getDataProvider().refreshAll();
         humanTasksTab.setLabel(messageBundle.formatMessage("humanTasksTab.label", humanTasksDc.getItems().size()));
+        if (selectedTaskId != null) {
+            humanTasksDc.getItems().stream()
+                    .filter(task -> selectedTaskId.equals(task.getId()))
+                    .findFirst()
+                    .ifPresent(task -> {
+                        humanTasksGrid.deselectAll();
+                        humanTasksGrid.select(task);
+                    });
+        }
         refreshStageStrip(getEditedEntity().getCaseInstanceId());
         planItemsDl.load();
     }
