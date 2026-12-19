@@ -319,6 +319,7 @@ public class FlowableCaseDefinitionServiceImpl implements CaseDefinitionService 
             }
             ResponseEntity<FlowableDataResponse<FlowableHistoricCaseInstance>> response =
                     client.listHistoricCaseInstances(
+                            null,
                             caseDefinitionId,
                             null,
                             null,

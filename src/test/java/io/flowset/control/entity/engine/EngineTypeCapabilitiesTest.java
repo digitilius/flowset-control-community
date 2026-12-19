@@ -30,6 +30,7 @@ class EngineTypeCapabilitiesTest {
         assertThat(engineType.supportsDmnUi()).isTrue();
         assertThat(engineType.supportsCaseDefinitionDeploy()).isFalse();
         assertThat(engineType.supportsCmmnUi()).isFalse();
+        assertThat(engineType.supportsCmmnCaseInstanceActions()).isFalse();
         assertThat(engineType.supportsJobs()).isTrue();
         assertThat(engineType.supportsJobSuspension()).isTrue();
         assertThat(engineType.supportsJobManagementUi()).isTrue();
@@ -59,6 +60,7 @@ class EngineTypeCapabilitiesTest {
         assertThat(flowable.supportsDmnUi()).isTrue();
         assertThat(flowable.supportsCaseDefinitionDeploy()).isTrue();
         assertThat(flowable.supportsCmmnUi()).isTrue();
+        assertThat(flowable.supportsCmmnCaseInstanceActions()).isTrue();
         assertThat(flowable.supportsJobs()).isTrue();
         assertThat(flowable.supportsJobSuspension()).isFalse();
         assertThat(flowable.supportsJobManagementUi()).isFalse();

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
@@ -31,6 +32,7 @@ public interface FlowableCmmnApiClient {
     String PATH_HISTORIC_PLAN_ITEM_INSTANCES = "/cmmn-history/historic-planitem-instances";
     String PATH_HISTORIC_MILESTONE_INSTANCES = "/cmmn-history/historic-milestone-instances";
     String PATH_HISTORIC_VARIABLE_INSTANCES = "/cmmn-history/historic-variable-instances";
+    String PATH_CMMN_TASKS = "/cmmn-runtime/tasks";
 
     @GetMapping(value = PATH_CASE_DEFINITIONS, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<FlowableDataResponse<FlowableCaseDefinition>> listCaseDefinitions(
@@ -126,6 +128,7 @@ public interface FlowableCmmnApiClient {
 
     @GetMapping(value = PATH_HISTORIC_CASE_INSTANCES, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<FlowableDataResponse<FlowableHistoricCaseInstance>> listHistoricCaseInstances(
+            @RequestParam(value = "caseInstanceId", required = false) String caseInstanceId,
             @RequestParam(value = "caseDefinitionId", required = false) String caseDefinitionId,
             @RequestParam(value = "caseDefinitionKey", required = false) String caseDefinitionKey,
             @RequestParam(value = "businessKey", required = false) String businessKey,
@@ -172,4 +175,31 @@ public interface FlowableCmmnApiClient {
             @RequestParam(value = "size", required = false) Integer size,
             @RequestParam(value = "sort", required = false) String sort,
             @RequestParam(value = "order", required = false) String order);
+
+    @GetMapping(value = PATH_CMMN_TASKS, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableDataResponse<FlowableCmmnTask>> listCmmnTasks(
+            @RequestParam(value = "scopeId", required = false) String scopeId,
+            @RequestParam(value = "scopeType", required = false) String scopeType,
+            @RequestParam(value = "caseInstanceId", required = false) String caseInstanceId,
+            @RequestParam(value = "planItemInstanceId", required = false) String planItemInstanceId,
+            @RequestParam(value = "tenantId", required = false) String tenantId,
+            @RequestParam(value = "start", required = false) Integer start,
+            @RequestParam(value = "size", required = false) Integer size,
+            @RequestParam(value = "sort", required = false) String sort,
+            @RequestParam(value = "order", required = false) String order);
+
+    @GetMapping(value = PATH_CMMN_TASKS + "/{taskId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableCmmnTask> getCmmnTask(@PathVariable("taskId") String taskId);
+
+    @PostMapping(value = PATH_CMMN_TASKS + "/{taskId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Void> executeCmmnTaskAction(
+            @PathVariable("taskId") String taskId,
+            @RequestBody FlowableCmmnTaskActionRequest request);
+
+    @PutMapping(value = PATH_CMMN_TASKS + "/{taskId}",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<FlowableCmmnTask> updateCmmnTask(
+            @PathVariable("taskId") String taskId,
+            @RequestBody FlowableCmmnTaskUpdateRequest request);
 }

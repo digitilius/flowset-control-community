@@ -105,6 +105,13 @@ public enum EngineType implements EnumClass<String> {
     }
 
     /**
+     * Start/terminate case instances and human-task actions inside a case (Phase 7).
+     */
+    public boolean supportsCmmnCaseInstanceActions() {
+        return family == EngineFamily.FLOWABLE;
+    }
+
+    /**
      * Jobs list, detail, and runtime jobs tab (Phase 5).
      */
     public boolean supportsJobs() {
