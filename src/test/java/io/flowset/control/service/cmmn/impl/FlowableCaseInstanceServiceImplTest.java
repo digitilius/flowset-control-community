@@ -19,6 +19,7 @@ import io.flowset.control.entity.variable.VariableInstanceData;
 import io.flowset.control.exception.EngineConnectionFailedException;
 import io.flowset.control.exception.RemoteProcessEngineException;
 import io.flowset.control.mapper.FlowableCaseInstanceMapper;
+import io.flowset.control.restsupport.flowable.FlowableCaseDefinition;
 import io.flowset.control.restsupport.flowable.FlowableCaseInstance;
 import io.flowset.control.restsupport.flowable.FlowableCaseStage;
 import io.flowset.control.restsupport.flowable.FlowableCmmnApiClient;
@@ -56,6 +57,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -79,6 +81,8 @@ class FlowableCaseInstanceServiceImplTest {
             CaseInstanceData target = new CaseInstanceData();
             target.setId(source.getId());
             target.setCaseInstanceId(source.getId());
+            target.setCaseDefinitionId(source.getCaseDefinitionId());
+            target.setCaseDefinitionName(source.getCaseDefinitionName());
             target.setActive(true);
             return target;
         });
@@ -87,6 +91,8 @@ class FlowableCaseInstanceServiceImplTest {
             CaseInstanceData target = new CaseInstanceData();
             target.setId(source.getId());
             target.setCaseInstanceId(source.getId());
+            target.setCaseDefinitionId(source.getCaseDefinitionId());
+            target.setCaseDefinitionName(source.getCaseDefinitionName());
             target.setActive(false);
             target.setInstanceState(CaseInstanceState.COMPLETED);
             return target;
@@ -147,6 +153,50 @@ class FlowableCaseInstanceServiceImplTest {
                 });
 
         service = new FlowableCaseInstanceServiceImpl(cmmnClientFactory, tenantProvider, mapper);
+    }
+
+    @Test
+    @DisplayName("Plain UUID caseDefinitionId resolves key and version via case definition lookup")
+    void givenUuidDefinitionId_whenFindAll_thenKeyResolvedOncePerDefinition() {
+        String sharedDefUuid = "6bc754d1-fb40-11f1-9b47-debc5ac7102a";
+        String otherDefUuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+        FlowableHistoricCaseInstance first = historic("ci-1");
+        first.setCaseDefinitionId(sharedDefUuid);
+        FlowableHistoricCaseInstance second = historic("ci-2");
+        second.setCaseDefinitionId(sharedDefUuid);
+        FlowableHistoricCaseInstance third = historic("ci-3");
+        third.setCaseDefinitionId(otherDefUuid);
+
+        historicListResponder = call -> pageHistoric(List.of(first, second, third), 3);
+
+        FlowableCaseDefinition loanDefinition = new FlowableCaseDefinition();
+        loanDefinition.setKey("loan-case");
+        loanDefinition.setVersion(3);
+        loanDefinition.setName("Loan case");
+        when(api.getCaseDefinition(sharedDefUuid)).thenReturn(ResponseEntity.ok(loanDefinition));
+
+        FlowableCaseDefinition otherDefinition = new FlowableCaseDefinition();
+        otherDefinition.setKey("support-case");
+        otherDefinition.setVersion(1);
+        when(api.getCaseDefinition(otherDefUuid)).thenReturn(ResponseEntity.ok(otherDefinition));
+
+        List<CaseInstanceData> result = service.findAll(new CaseInstanceLoadContext()
+                .setFirstResult(0)
+                .setMaxResults(20));
+
+        assertThat(result).hasSize(3);
+        assertThat(result.stream().filter(row -> "ci-1".equals(row.getCaseInstanceId())))
+                .singleElement()
+                .satisfies(row -> {
+                    assertThat(row.getCaseDefinitionKey()).isEqualTo("loan-case");
+                    assertThat(row.getCaseDefinitionVersion()).isEqualTo(3);
+                    assertThat(row.getCaseDefinitionName()).isEqualTo("Loan case");
+                });
+        assertThat(result.stream().filter(row -> "ci-3".equals(row.getCaseInstanceId())))
+                .singleElement()
+                .satisfies(row -> assertThat(row.getCaseDefinitionKey()).isEqualTo("support-case"));
+        verify(api, times(1)).getCaseDefinition(sharedDefUuid);
+        verify(api, times(1)).getCaseDefinition(otherDefUuid);
     }
 
     @Test

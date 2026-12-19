@@ -18,6 +18,7 @@ import io.flowset.control.entity.variable.VariableInstanceData;
 import io.flowset.control.exception.EngineConnectionFailedException;
 import io.flowset.control.exception.EngineNotSelectedException;
 import io.flowset.control.mapper.FlowableCaseInstanceMapper;
+import io.flowset.control.restsupport.flowable.FlowableCaseDefinition;
 import io.flowset.control.restsupport.flowable.FlowableCaseInstance;
 import io.flowset.control.restsupport.flowable.FlowableCaseInstanceCreateRequest;
 import io.flowset.control.restsupport.flowable.FlowableCaseStage;
@@ -49,9 +50,12 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import static io.flowset.control.util.ExceptionUtils.isConnectionError;
 
@@ -83,22 +87,24 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
     @Override
     public List<CaseInstanceData> findAll(CaseInstanceLoadContext context) {
         try {
+            FlowableCmmnApiClient client = createClient();
             CaseInstanceFilter filter = context.getFilter();
             if (useRuntimeApi(filter)) {
                 if (context.getFirstResult() != null && context.getMaxResults() != null) {
-                    return loadRuntimePage(context);
+                    return enrichCaseDefinitionMetadata(client, loadRuntimePage(client, context));
                 }
-                return mapRuntime(loadAllRuntimePages(createClient(), filter, context.getSort()));
+                return enrichCaseDefinitionMetadata(client,
+                        mapRuntime(loadAllRuntimePages(client, filter, context.getSort())));
             }
 
             if (context.getFirstResult() != null && context.getMaxResults() != null) {
                 FlowableQueries.FlowableListQuery page = FlowableQueries.list(
                         context.getFirstResult(), context.getMaxResults(), context.getSort(), SORT_PROPERTIES);
-                FlowableDataResponse<FlowableHistoricCaseInstance> response = loadHistoricPage(
-                        createClient(), page, filter);
-                return mapHistoric(response.getData());
+                FlowableDataResponse<FlowableHistoricCaseInstance> response = loadHistoricPage(client, page, filter);
+                return enrichCaseDefinitionMetadata(client, mapHistoric(response.getData()));
             }
-            return mapHistoric(loadAllHistoricPages(createClient(), filter, context.getSort()));
+            return enrichCaseDefinitionMetadata(client,
+                    mapHistoric(loadAllHistoricPages(client, filter, context.getSort())));
         } catch (Exception e) {
             return handleListError(e, List.of());
         }
@@ -138,10 +144,17 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
             String tenantId = engineTenantProvider.getCurrentUserTenantId();
             FlowableCaseInstance runtime = getRuntimeForTenant(client, caseInstanceId, tenantId);
             if (runtime != null) {
-                return caseInstanceMapper.toCaseInstanceData(runtime);
+                CaseInstanceData result = caseInstanceMapper.toCaseInstanceData(runtime);
+                enrichCaseDefinitionMetadata(client, List.of(result));
+                return result;
             }
             FlowableHistoricCaseInstance historic = getHistoricForTenant(client, caseInstanceId, tenantId);
-            return historic != null ? caseInstanceMapper.toCaseInstanceData(historic) : null;
+            if (historic == null) {
+                return null;
+            }
+            CaseInstanceData result = caseInstanceMapper.toCaseInstanceData(historic);
+            enrichCaseDefinitionMetadata(client, List.of(result));
+            return result;
         } catch (Exception e) {
             Throwable rootCause = ExceptionUtils.getRootCause(e);
             if (rootCause instanceof EngineNotSelectedException) {
@@ -423,11 +436,10 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
         }
     }
 
-    protected List<CaseInstanceData> loadRuntimePage(CaseInstanceLoadContext context) {
+    protected List<CaseInstanceData> loadRuntimePage(FlowableCmmnApiClient client, CaseInstanceLoadContext context) {
         FlowableQueries.FlowableListQuery page = FlowableQueries.list(
                 context.getFirstResult(), context.getMaxResults(), context.getSort(), SORT_PROPERTIES);
-        FlowableDataResponse<FlowableCaseInstance> response = loadRuntimePage(
-                createClient(), page, context.getFilter());
+        FlowableDataResponse<FlowableCaseInstance> response = loadRuntimePage(client, page, context.getFilter());
         return mapRuntime(response.getData());
     }
 
@@ -727,6 +739,90 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
             return List.of();
         }
         return instances.stream().map(caseInstanceMapper::toCaseInstanceData).toList();
+    }
+
+    protected List<CaseInstanceData> enrichCaseDefinitionMetadata(FlowableCmmnApiClient client,
+                                                                  List<CaseInstanceData> instances) {
+        if (instances.isEmpty()) {
+            return instances;
+        }
+        Set<String> definitionIdsToResolve = new LinkedHashSet<>();
+        for (CaseInstanceData instance : instances) {
+            if (StringUtils.isBlank(instance.getCaseDefinitionKey())
+                    && StringUtils.isNotBlank(instance.getCaseDefinitionId())) {
+                definitionIdsToResolve.add(instance.getCaseDefinitionId());
+            }
+        }
+        if (definitionIdsToResolve.isEmpty()) {
+            return instances;
+        }
+        String tenantId = engineTenantProvider.getCurrentUserTenantId();
+        Map<String, FlowableCaseDefinition> definitionsById = new HashMap<>();
+        for (String definitionId : definitionIdsToResolve) {
+            FlowableCaseDefinition definition = loadCaseDefinitionQuietly(client, definitionId, tenantId);
+            if (definition != null) {
+                definitionsById.put(definitionId, definition);
+            }
+        }
+        for (CaseInstanceData instance : instances) {
+            if (StringUtils.isNotBlank(instance.getCaseDefinitionKey())
+                    || StringUtils.isBlank(instance.getCaseDefinitionId())) {
+                continue;
+            }
+            FlowableCaseDefinition definition = definitionsById.get(instance.getCaseDefinitionId());
+            if (definition == null) {
+                continue;
+            }
+            applyCaseDefinitionMetadata(instance, definition);
+        }
+        return instances;
+    }
+
+    protected void applyCaseDefinitionMetadata(CaseInstanceData instance, FlowableCaseDefinition definition) {
+        if (StringUtils.isNotBlank(definition.getKey())) {
+            instance.setCaseDefinitionKey(definition.getKey());
+        }
+        if (instance.getCaseDefinitionVersion() == null && definition.getVersion() != null) {
+            instance.setCaseDefinitionVersion(definition.getVersion());
+        }
+        if (StringUtils.isBlank(instance.getCaseDefinitionName()) && StringUtils.isNotBlank(definition.getName())) {
+            instance.setCaseDefinitionName(definition.getName());
+        }
+    }
+
+    @Nullable
+    protected FlowableCaseDefinition loadCaseDefinitionQuietly(FlowableCmmnApiClient client,
+                                                               String caseDefinitionId,
+                                                               @Nullable String tenantId) {
+        try {
+            return getCaseDefinitionForTenant(client, caseDefinitionId, tenantId);
+        } catch (RuntimeException e) {
+            log.debug("Unable to resolve case definition '{}' for instance list: {}",
+                    caseDefinitionId, e.getMessage());
+            return null;
+        }
+    }
+
+    @Nullable
+    protected FlowableCaseDefinition getCaseDefinitionForTenant(FlowableCmmnApiClient client,
+                                                                  String caseDefinitionId,
+                                                                  @Nullable String tenantId) {
+        try {
+            ResponseEntity<FlowableCaseDefinition> response = client.getCaseDefinition(caseDefinitionId);
+            FlowableCaseDefinition definition = response != null ? response.getBody() : null;
+            if (response == null || !response.getStatusCode().is2xxSuccessful() || definition == null) {
+                return null;
+            }
+            if (tenantId != null && !tenantId.equals(blankToNull(definition.getTenantId()))) {
+                return null;
+            }
+            return definition;
+        } catch (RuntimeException e) {
+            if (isNotFound(e)) {
+                return null;
+            }
+            throw e;
+        }
     }
 
     protected List<PlanItemInstanceData> mapRuntimePlanItems(List<FlowablePlanItemInstance> items) {
