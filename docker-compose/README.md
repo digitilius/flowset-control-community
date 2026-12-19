@@ -16,12 +16,14 @@ The following Docker Compose files are provided:
 3. [docker-compose-flowable.yaml](docker-compose-flowable.yaml) which contains these components:
     - **Flowset Control**
     - PostgresQL which is used by **Flowset Control**
-    - **Flowable REST** (`flowable/flowable-rest`) on port `8080` by default (Process API root: `http://<host>:8080/flowable-rest/service`; DMN API: `http://<host>:8080/flowable-rest/dmn-api` — Flowset Control discovers DMN from the Process API URL automatically)
+    - **Flowable REST** (`flowable/flowable-rest`) on port `8080` by default (Process API root: `http://<host>:8080/flowable-rest/service`; DMN API: `http://<host>:8080/flowable-rest/dmn-api`; CMMN API: `http://<host>:8080/flowable-rest/cmmn-api` — Flowset Control discovers DMN and CMMN from the Process API URL automatically)
     - PostgresQL which is used by Flowable REST (host port `5434`)
 
    **DMN:** The bundled `flowable-rest` image includes DMN REST. Connect with engine type **Flowable** and base URL `http://flowable-rest:8080/flowable-rest/service` only; menus **Decisions** and **Decision instances** work without a separate DMN URL. Use DMN **1.3** models.
 
-   **External Flowable 8 engine:** To use [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable OSS 8.0.0, `/process-api`) instead of the bundled `flowable-rest` image, run `docker-compose-core.yaml` (or start Flowset Control from sources) and point a **Flowable** connection at your engine, for example `http://host.docker.internal:8080/process-api` or `http://127.0.0.1:8085/process-api`, with HTTP Basic admin credentials and history level `audit` or `full`. DMN requires `flowable-spring-boot-starter-dmn-rest` and `flowable-dmn-spring-configurator` on the engine and access to `/dmn-api/**`.
+   **CMMN:** Case management in Flowset requires the engine to expose CMMN REST at `/cmmn-api`. For a Spring Boot engine, add `flowable-spring-boot-starter-cmmn-rest` and allow `/cmmn-api/**` in security. The bundled `flowable-rest` image must include CMMN REST for **Case definitions** and **Case instances** to work; otherwise use an external engine with CMMN enabled. See [Flowable CMMN](../README.md#flowable-cmmn) in the main README for UI capabilities and limits.
+
+   **External Flowable 8 engine:** To use [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable OSS 8.0.0, `/process-api`) instead of the bundled `flowable-rest` image, run `docker-compose-core.yaml` (or start Flowset Control from sources) and point a **Flowable** connection at your engine, for example `http://host.docker.internal:8080/process-api` or `http://127.0.0.1:8085/process-api`, with HTTP Basic admin credentials and history level `audit` or `full`. DMN requires `flowable-spring-boot-starter-dmn-rest` and `flowable-dmn-spring-configurator` on the engine and access to `/dmn-api/**`. CMMN requires `flowable-spring-boot-starter-cmmn-rest` and access to `/cmmn-api/**`.
 
 ## Running using Docker Compose
 
