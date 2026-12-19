@@ -25,6 +25,15 @@ class ControlListMenuEngineVisibilityTest {
         assertThat(allowed.get("decisionInstances")).contains(EngineFamily.FLOWABLE, EngineFamily.CAMUNDA_7);
     }
 
+    @Test
+    void cmmnMenuItemsAllowedOnlyForFlowable() throws Exception {
+        @SuppressWarnings("unchecked")
+        Map<String, Set<EngineFamily>> allowed = readAllowedMenuItems();
+
+        assertThat(allowed.get("caseDefinitions")).containsExactly(EngineFamily.FLOWABLE);
+        assertThat(allowed.get("caseInstances")).containsExactly(EngineFamily.FLOWABLE);
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<String, Set<EngineFamily>> readAllowedMenuItems() throws Exception {
         Field field = ControlListMenu.class.getDeclaredField("ALLOWED_MENU_ITEMS_BY_ENGINE_FAMILY");

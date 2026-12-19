@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<fragment xmlns="http://jmix.io/schema/flowui/fragment">
+    <data>
+        <instance id="caseDefinitionDc" class="io.flowset.control.entity.cmmn.CaseDefinitionData" provided="true"/>
+        <instance id="cmmnDeploymentDc" class="io.flowset.control.entity.cmmn.CmmnDeploymentData"/>
+    </data>
+    <actions>
+        <action id="copyIdAction" type="control_copyComponentValueToClipboard">
+            <properties>
+                <property name="text" value=""/>
+            </properties>
+        </action>
+        <action id="copyKeyAction" type="control_copyComponentValueToClipboard">
+            <properties>
+                <property name="text" value=""/>
+            </properties>
+        </action>
+    </actions>
+    <content>
+        <flexLayout classNames="decision-slide-panel">
+            <flexLayout id="caseDetailsPanel" width="min-content" height="100%" classNames="bordered-container">
+                <vbox id="upperPanel" themeNames="spacing-s" classNames="decision-properties-panel" padding="false">
+                    <h4 text="msg://caseInformationHeader.text" classNames="pt-s pb-s pr-m pl-m"/>
+                    <formLayout dataContainer="caseDefinitionDc" width="inherit" classNames="pt-s pb-s pr-m pl-m box-border">
+                        <responsiveSteps>
+                            <responsiveStep minWidth="0" columns="1"/>
+                        </responsiveSteps>
+                        <textArea property="name" readOnly="true" width="100%"/>
+                        <textField id="keyField" property="key" readOnly="true">
+                            <suffix>
+                                <button icon="COPY_O" themeNames="tertiary-inline" action="copyKeyAction"/>
+                            </suffix>
+                        </textField>
+                        <textField id="idField" property="id" readOnly="true">
+                            <suffix>
+                                <button icon="COPY_O" themeNames="tertiary-inline" action="copyIdAction"/>
+                            </suffix>
+                        </textField>
+                        <textField property="deploymentId" readOnly="true" width="100%"/>
+                        <textField id="deploymentTimeField" property="deploymentTime" dataContainer="cmmnDeploymentDc"
+                                   readOnly="true" width="100%" label="msg://deploymentTime"/>
+                    </formLayout>
+                </vbox>
+                <vbox themeNames="spacing-xs" classNames="shadow-s p-s decision-details-actions-panel" width="min-content">
+                    <button id="infoBtn" icon="INFO_CIRCLE" title="msg://viewCaseInformation.title"
+                            classNames="bordered-button" themeNames="small"/>
+                    <button id="startCaseBtn" icon="PLAY" themeNames="small success" title="msg://startCase.title"/>
+                </vbox>
+            </flexLayout>
+        </flexLayout>
+    </content>
+</fragment>

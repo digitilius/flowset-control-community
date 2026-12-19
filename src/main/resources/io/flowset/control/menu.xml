@@ -36,6 +36,13 @@
         </icon>
     </item>
 
+    <!-- CMMN group -->
+    <item id="caseDefinitions" view="bpm_CaseDefinition.list"
+          title="msg://io.flowset.control.view.casedefinition/caseDefinitionListView.title" icon="RECORDS"/>
+    <item id="caseInstances" view="bpm_CaseInstance.list"
+          description="msg://io.flowset.control/menu_config.caseInstances.description"
+          title="msg://io.flowset.control/menu_config.caseInstances.title" icon="TASKS"/>
+
     <!-- System group -->
     <item id="deployments" view="bpm_Deployment.list"
           title="msg://io.flowset.control.view.deploymentdata/deploymentListView.title" icon="vaadin:file-process"/>

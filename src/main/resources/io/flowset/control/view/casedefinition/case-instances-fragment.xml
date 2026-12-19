@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<fragment xmlns="http://jmix.io/schema/flowui/fragment">
+    <data>
+        <instance id="caseDefinitionDc" class="io.flowset.control.entity.cmmn.CaseDefinitionData" provided="true"/>
+        <collection id="caseInstancesDc" class="io.flowset.control.entity.cmmn.CaseInstanceData">
+            <loader id="caseInstancesDl" readOnly="true"/>
+        </collection>
+        <instance id="caseInstanceFilterDc" class="io.flowset.control.entity.cmmn.CaseInstanceFilter"/>
+    </data>
+    <content>
+        <vbox height="100%" themeNames="spacing-xs">
+            <hbox classNames="buttons-panel" alignItems="BASELINE">
+                <button action="caseInstancesGrid.refresh" themeNames="small success primary"/>
+                <simplePagination id="caseInstancesPagination" dataLoader="caseInstancesDl"/>
+            </hbox>
+            <dataGrid id="caseInstancesGrid" dataContainer="caseInstancesDc" width="100%" minHeight="20em" height="100%">
+                <actions>
+                    <action id="refresh" type="list_refresh"/>
+                    <action id="edit" type="list_edit" text="msg://io.flowset.control.view.casedefinition/viewCaseInstance" icon="EYE" visible="false"/>
+                </actions>
+                <columns resizable="true">
+                    <column property="caseInstanceId">
+                        <fragmentRenderer class="io.flowset.control.view.caseinstance.column.CaseInstanceIdColumnFragment"/>
+                    </column>
+                    <column property="businessKey"/>
+                    <column property="instanceState"/>
+                    <column property="startTime"/>
+                    <column property="endTime"/>
+                </columns>
+            </dataGrid>
+        </vbox>
+    </content>
+</fragment>

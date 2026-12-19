@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://caseDefinitionListView.title"
+      focusComponent="caseDefinitionsGrid">
+    <data>
+        <collection id="caseDefinitionsDc"
+                    class="io.flowset.control.entity.cmmn.CaseDefinitionData">
+            <loader id="caseDefinitionsDl" readOnly="true"/>
+        </collection>
+        <instance id="caseDefinitionFilterDc" class="io.flowset.control.entity.cmmn.CaseDefinitionFilter"/>
+    </data>
+    <facets>
+        <urlQueryParameters id="urlQueryParameters"/>
+    </facets>
+    <actions>
+        <action id="applyFilter" text="msg:///actions.Apply" icon="SEARCH"/>
+    </actions>
+    <layout>
+        <hbox id="filterPanel" width="100%" padding="true" spacing="false">
+            <details id="filterDetails" opened="true" width="100%" summaryText="msg://filter">
+                <formLayout id="filterFormLayout" dataContainer="caseDefinitionFilterDc">
+                    <responsiveSteps>
+                        <responsiveStep minWidth="0" columns="1"/>
+                        <responsiveStep minWidth="28em" columns="2"/>
+                        <responsiveStep minWidth="42em" columns="3"/>
+                        <responsiveStep minWidth="60em" columns="4"/>
+                    </responsiveSteps>
+                    <textField property="nameLike" id="nameField" label="msg://caseDefinitionList.nameContains"
+                               placeholder="msg://startTypingName" clearButtonVisible="true"/>
+                    <textField property="keyLike" id="keyField" label="msg://caseDefinitionList.keyContains"
+                               placeholder="msg://startTypingKey" clearButtonVisible="true"/>
+                    <hbox spacing="false">
+                        <checkbox property="latestVersionOnly" id="lastVersionOnlyCb"
+                                  label="msg://caseDefinitionList.lastVersionOnly"/>
+                        <icon icon="QUESTION_CIRCLE" id="allVersionsContextHelp" size="0.85em" alignSelf="CENTER" classNames="text-secondary">
+                            <tooltip text="msg://keyAndLatestVersionOnly.tooltip"/>
+                        </icon>
+                    </hbox>
+                    <hbox alignSelf="END">
+                        <button id="applyFilterBtn" action="applyFilter" themeNames="primary" icon="SEARCH"/>
+                        <button id="clearBtn" text="msg:///actions.Clear" icon="CLOSE_SMALL"/>
+                    </hbox>
+                </formLayout>
+            </details>
+        </hbox>
+        <hbox id="buttonsPanel" classNames="buttons-panel">
+            <button id="refreshBtn" action="caseDefinitionsGrid.refresh" themeNames="primary success"/>
+            <button id="excelExportBtn" action="caseDefinitionsGrid.excelExport"/>
+            <simplePagination id="caseDefinitionPagination" dataLoader="caseDefinitionsDl"/>
+        </hbox>
+        <dataGrid id="caseDefinitionsGrid" selectionMode="MULTI" width="100%" minHeight="20em"
+                  dataContainer="caseDefinitionsDc" columnReorderingAllowed="true">
+            <actions>
+                <action id="refresh" type="list_refresh"/>
+                <action id="view" type="list_edit" visible="false"/>
+                <action id="excelExport" type="control_excelExport"/>
+            </actions>
+            <columns resizable="true">
+                <column property="name" autoWidth="true" flexGrow="1">
+                    <fragmentRenderer class="io.flowset.control.view.casedefinition.column.CaseNameColumnFragment"/>
+                </column>
+                <column property="key" autoWidth="true" flexGrow="1">
+                    <fragmentRenderer class="io.flowset.control.view.casedefinition.column.CaseKeyColumnFragment"/>
+                </column>
+                <column property="version"/>
+            </columns>
+            <emptyStateComponent>
+                <vbox id="emptyStateBox" height="100%" alignItems="CENTER" justifyContent="CENTER" width="100%"/>
+            </emptyStateComponent>
+        </dataGrid>
+    </layout>
+</view>

@@ -134,6 +134,14 @@ public class MainView extends View<MainView> {
     }
 
     /**
+     * Opens CMMN -> "Case definitions" from the main menu.
+     */
+    public io.flowset.control.test_support.ui.view.casedefinition.CaseDefinitionListView openCaseDefinitionListView() {
+        return openItem(io.flowset.control.test_support.ui.view.casedefinition.CaseDefinitionListView.class,
+                "caseDefinitions");
+    }
+
+    /**
      * Opens DMN -> "Decision Instances" from the main menu.
      *
      * @return opened Decision Instance list view instance

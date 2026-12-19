@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<view xmlns="http://jmix.io/schema/flowui/view"
+      title="msg://caseInstanceDetailView.title">
+    <data>
+        <instance id="caseInstanceDc" class="io.flowset.control.entity.cmmn.CaseInstanceData">
+            <loader id="caseInstanceDl" readOnly="true"/>
+        </instance>
+    </data>
+    <actions>
+        <action id="closeAction" type="view_close" text="msg:///actions.Close"/>
+    </actions>
+    <layout>
+        <vbox width="100%" themeNames="spacing-m" classNames="p-m">
+            <span text="msg://caseInstanceDetailPlaceholder"/>
+            <formLayout dataContainer="caseInstanceDc" width="100%">
+                <textField property="caseInstanceId" readOnly="true"/>
+                <textField property="businessKey" readOnly="true"/>
+                <textField property="caseDefinitionKey" readOnly="true"/>
+                <textField property="instanceState" readOnly="true"/>
+            </formLayout>
+        </vbox>
+        <hbox id="detailActions">
+            <button id="closeButton" action="closeAction"/>
+        </hbox>
+    </layout>
+</view>

@@ -537,8 +537,8 @@ public class FlowableCaseInstanceServiceImpl implements CaseInstanceService {
         while (true) {
             FlowableQueries.FlowableListQuery page = FlowableQueries.list(start, UNPAGED_PAGE_SIZE);
             ResponseEntity<FlowableDataResponse<FlowableCmmnTask>> response = client.listCmmnTasks(
-                    caseInstanceId,
-                    SCOPE_TYPE_CMMN,
+                    null,
+                    null,
                     caseInstanceId,
                     null,
                     textFilter(tenantId),
