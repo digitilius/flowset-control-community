@@ -25,6 +25,14 @@ The following Docker Compose files are provided:
 
    **External Flowable 8 engine:** To use [digitilius/flowable-engine](https://github.com/digitilius/flowable-engine) (Flowable OSS 8.0.0, `/process-api`) instead of the bundled `flowable-rest` image, run `docker-compose-core.yaml` (or start Flowset Control from sources) and point a **Flowable** connection at your engine, for example `http://host.docker.internal:8080/process-api` or `http://127.0.0.1:8085/process-api`, with HTTP Basic admin credentials and history level `audit` or `full`. DMN requires `flowable-spring-boot-starter-dmn-rest` and `flowable-dmn-spring-configurator` on the engine and access to `/dmn-api/**`. CMMN requires `flowable-spring-boot-starter-cmmn-rest` and access to `/cmmn-api/**`.
 
+## Published image
+
+A prebuilt image is published to GitHub Container Registry by the [Publish image](../.github/workflows/image.yml) workflow when a git tag `v<version>` is pushed (for example `v0.1.0-flowable` publishes `ghcr.io/stasmakarov/flowset-control-community:0.1.0-flowable`). Published version tags are immutable. Run it with the same environment variables as in `docker-compose-core.yaml`:
+
+```shell
+docker pull ghcr.io/stasmakarov/flowset-control-community:0.1.0-flowable
+```
+
 ## Running using Docker Compose
 
 1. Clone this repository
