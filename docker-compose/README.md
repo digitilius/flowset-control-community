@@ -27,10 +27,10 @@ The following Docker Compose files are provided:
 
 ## Published image
 
-A prebuilt image is published to GitHub Container Registry by the [Publish image](../.github/workflows/image.yml) workflow when a git tag `v<version>` is pushed (for example `v0.1.0-flowable` publishes `ghcr.io/stasmakarov/flowset-control-community:0.1.0-flowable`). Published version tags are immutable. Run it with the same environment variables as in `docker-compose-core.yaml`:
+A prebuilt image is published to GitHub Container Registry by the [Publish image](../.github/workflows/image.yml) workflow when a git tag `v<version>` is pushed (for example `v0.1.0-flowable` publishes `ghcr.io/digitilius/flowset-control-community:0.1.0-flowable`). Published version tags are immutable. Run it with the same environment variables as in `docker-compose-core.yaml`:
 
 ```shell
-docker pull ghcr.io/stasmakarov/flowset-control-community:0.1.0-flowable
+docker pull ghcr.io/digitilius/flowset-control-community:0.1.0-flowable
 ```
 
 ## Running using Docker Compose
